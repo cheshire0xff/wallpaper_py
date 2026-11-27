@@ -95,7 +95,7 @@ from .library_stats import StatsTab, count
 from .settings_form import combo
 from .thumbnails import sharpest_ratio
 from .tiles import TILE, Pregenerator, Sources, TileLoader, tile_pixels
-from .ui_state import GridName, LibraryTab, load_ui_state, save_ui_state
+from .ui_state import GridName, LibraryTab, UiState, ViewState
 
 TABS: tuple[tuple[LibraryTab, str], ...] = (
     ("all", "All images"),
@@ -150,7 +150,7 @@ class LibraryPage(QWidget):
         client: Client,
         *,
         confirm: Confirm = confirm_reset,
-        state_file: Path | None = None,
+        view_state: ViewState | None = None,
         database: Path | None = None,
         thumbnails: ThumbnailCache | None = None,
         parent: QWidget | None = None,
@@ -158,9 +158,9 @@ class LibraryPage(QWidget):
         super().__init__(parent)
         self._client = client
         self._confirm = confirm
-        self._state_file = state_file if state_file is not None else paths.ui_state()
+        # The window's, shared with the other pages; its own if none.
+        self.view_state = view_state if view_state is not None else ViewState()
         self._database = database if database is not None else paths.state_db()
-        self.state = load_ui_state(self._state_file)
         self._overview: Overview | None = None
         self.stats: StatsResult | None = None  # of the playlist chosen
         self._stats_asks = OneAtATime()
@@ -304,9 +304,12 @@ class LibraryPage(QWidget):
     def _shown(self, tab: LibraryTab) -> bool:
         return self.isVisible() and self.tab() == tab
 
+    @property
+    def state(self) -> UiState:
+        return self.view_state.state
+
     def _remember(self, **changes: object) -> None:
-        self.state = self.state.model_copy(update=changes)
-        save_ui_state(self._state_file, self.state)
+        self.view_state.remember(**changes)
 
     def directory(self) -> Path | None:
         """The chosen playlist's folder, as the overview has it."""

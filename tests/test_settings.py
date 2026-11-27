@@ -28,6 +28,7 @@ from wallpaper_py.app.ui.settings_dialogs import Choice, Dialogs
 from wallpaper_py.app.ui.settings_draft import COLOUR
 from wallpaper_py.app.ui.settings_form import PlaylistEditor, combo, line_edit
 from wallpaper_py.app.ui.thumbnails import Sizes, ThumbnailLoader
+from wallpaper_py.app.ui.ui_state import load_ui_state
 from wallpaper_py.core import paths
 from wallpaper_py.core.model import Background, ImageMode, Look, MonitorId
 from wallpaper_py.core.settings import (
@@ -244,8 +245,12 @@ def test_loads_the_saved_settings(window: SettingsPage, tmp_path: Path) -> None:
     ]
     assert window.selected == PLX.id  # the first one
     assert window.monitors_view.selected() == PLX.id
-    # Only the attached ones are drawn.
-    assert [p.monitor.id for p in window.monitors_view.placed()] == [AW.id, PLX.id]
+    # As on Home: the switched-off one off to the right; not the one not
+    # connected (it has no size).
+    drawn = [p.monitor.id for p in window.monitors_view.placed()]
+    assert drawn == [AW.id, PLX.id, ZERO.id]
+    window.monitors_view.clicked.emit(ZERO.id)  # set up by a click too
+    assert window.monitor_combo.currentText() == "ZeroMOD · switched off"
     # Nothing changed: nothing to save or revert.
     assert not window.save_button.isEnabled() and not window.revert_button.isEnabled()
     assert window.save_button.toolTip() == "Nothing changed"
@@ -623,6 +628,47 @@ def test_forget_a_monitor_not_connected(
     assert window.status.text() == "Changes: forget DELA1B2. Not saved yet."
     window.save_button.click()
     assert U27 not in [m.id for m in sent(client).settings.monitors]
+
+
+def test_unused_monitors_are_listed_only_when_asked(
+    window: SettingsPage, client: FakeClient
+) -> None:
+    """As on Home: a switched-off monitor without a row (ZeroMOD has one)."""
+    old = DesktopMonitor(id=MonitorId("aw-old"), name="DELA246", geometry=None)
+    client.publish(Overview(monitors=(*LISTED, old)))
+    assert "DELA246 · switched off" not in labels(window)
+    assert "ZeroMOD · switched off" in labels(window)
+
+    def drawn() -> list[MonitorId]:
+        return [p.monitor.id for p in window.monitors_view.placed()]
+
+    assert old.id not in drawn() and ZERO.id in drawn()
+    chip = window.unused_chip
+    assert chip.text() == "Show unused (1)" and not chip.isChecked()
+    assert chip.width() > chip.fontMetrics().horizontalAdvance(chip.text())
+    chip.click()
+    assert "DELA246 · switched off" in labels(window)
+    assert old.id in drawn()
+    assert chip.isChecked()
+    assert load_ui_state(paths.ui_state()).show_unused_monitors  # remembered
+    choose(window, old.id, "fantasy-id")  # set up: listed when hidden too
+    assert chip.isHidden()  # none unused left
+    window.view_state.remember(show_unused_monitors=False)  # as at the next start
+    assert window.monitor_combo.currentText() == "DELA246 · switched off"
+    # Back on none: a row with only the defaults is none, as on Home.
+    choose(window, old.id, "")
+    assert "DELA246 · switched off" not in labels(window)
+
+
+def test_forgetting_a_switched_off_monitor_keeps_it_listed_until_saved(
+    window: SettingsPage,
+) -> None:
+    """Hidden once saved (unused), but not while the edit can be read back."""
+    window.select_monitor(ZERO.id)
+    window.forget_button.click()
+    assert "ZeroMOD · switched off" in labels(window)
+    assert window.selected == ZERO.id
+    assert window.status.text().startswith("Changes: ZeroMOD shows no playlist")
 
 
 def test_deleting_a_playlist_frees_its_monitors(

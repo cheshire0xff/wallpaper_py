@@ -45,6 +45,7 @@ from .home import HomePage
 from .library import LibraryPage
 from .settings import SettingsPage
 from .thumbnails import Sizes, ThumbnailLoader
+from .ui_state import ViewState
 
 NAVIGATION: tuple[tuple[PageName, str, str], ...] = (  # page, label, icon
     ("home", "Home", "house"),
@@ -225,12 +226,16 @@ class MainWindow(QWidget):
         self._shut_down = False
         # One loader for both pages: they show the same images.
         self.loader = ThumbnailLoader(Sizes.sharpest(), parent=self)
+        # One view state for the pages: each writes the whole file.
+        state = ViewState()
         self.home = home if home is not None else HomePage(client, self.loader)
-        self.library = library if library is not None else LibraryPage(client)
+        self.library = (
+            library if library is not None else LibraryPage(client, view_state=state)
+        )
         self.settings = (
             settings
             if settings is not None
-            else SettingsPage(client, loader=self.loader)
+            else SettingsPage(client, loader=self.loader, view_state=state)
         )
         self.pages: dict[PageName, QWidget] = {
             "home": self.home,

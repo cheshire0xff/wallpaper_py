@@ -361,6 +361,16 @@ e.g. `\\?\DISPLAY#DELA246#...`). Measured on the developer's machine (see
 So neither index nor position is an identity. `Monitor.rect is None` means
 known-but-detached.
 
+A display driver reinstall (DDU) gives every monitor a new device path
+(`5&48925cd&0&UID4353` became `…&1&UID4353`): to the app, new monitors
+without settings. Explorer goes on listing the old paths as detached for
+good (they stay in its wallpaper list, `HKCU\Control Panel\Desktop\
+TranscodedImageCache_NNN`). So the pages leave out a detached monitor the
+settings don't mention (no playlist, the default look): Home always (nothing
+rotates there), Settings unless *Show unused* is on (window view state), to
+set one up while it is off. An old path that still has a playlist shows as
+switched off, to be forgotten in Settings.
+
 Ids are `MonitorId` (`core/model.py`), never plain strings: Windows spells
 one id in different cases in different APIs (IDesktopWallpaper,
 DisplayConfig), and settings saved from an older listing may use either. A `MonitorId` keeps the spelling it was made from (`str()`

@@ -9,17 +9,18 @@ with the `settings` command and saves the whole edit with
 they changed since (`stale_settings`), and checks what the values mean
 again. The page never reads the database itself.
 
-- *Playlists*: the monitors as on Home (click one to set it up; it is
-  outlined), each with a preview of its playlist's current image in its
-  look as edited, so an unsaved change shows at once (no image for a new
-  playlist, or one given another folder). Under the drawing, the selected
-  monitor's rows: *Monitor* (a drop-down that also lists switched-off and
-  not-connected monitors, which aren't drawn; those get *Forget
-  monitor*), *Playlist* (None, each playlist, *New playlist…*; several
-  monitors on one playlist mirror it), and its look's rows
-  (settings_look.py): *Mode*, and for Fit *Background*, with *Blur* and
-  *Darken* for the blurred image; the preview follows a colour or a
-  slider while it is being chosen.
+- *Playlists*: the monitors as on Home, the switched-off ones off to the
+  right, the unused ones only when shown (click one to set it up; it is
+  outlined; a not-connected one only in the drop-down), each with a
+  preview of its playlist's current image in its look as edited, so an
+  unsaved change shows at once (no image for a new playlist, or one given
+  another folder). Under the drawing, the selected monitor's rows:
+  *Monitor* (a drop-down that also lists switched-off and not-connected
+  monitors; those get *Forget monitor*), *Playlist* (None, each playlist,
+  *New playlist…*; several monitors on one playlist mirror it), and its
+  look's rows (settings_look.py): *Mode*, and for Fit *Background*, with
+  *Blur* and *Darken* for the blurred image; the preview follows a colour
+  or a slider while it is being chosen.
   Then one editor per playlist (settings_form.PlaylistEditor): at most one
   is open, the others show a summary.
 - *General*: pausing, the rotation sound, and where the favourites /
@@ -67,7 +68,7 @@ from ..client import Client, ReplyTo
 from . import theme
 from .header import PageHeader
 from .about import AboutPage, OpenUrl, data_locations, version_text
-from .arrangement import MonitorsView
+from .arrangement import MonitorsView, UnusedChip, unused, without
 from .controls import Button, Switch
 from .settings_draft import (
     DEFAULT_IDLE,
@@ -84,10 +85,12 @@ from .settings_draft import (
     problems,
     shown_on,
     summary_text,
+    unused_monitors,
 )
 from .settings_dialogs import Dialogs
 from .settings_look import LookEditor
 from .thumbnails import ThumbnailLoader
+from .ui_state import ViewState
 from .settings_form import (
     PlaylistEditor,
     Problem,
@@ -125,10 +128,13 @@ class SettingsPage(QWidget):
         loader: ThumbnailLoader,
         version: str | None = None,
         open_url: OpenUrl = QDesktopServices.openUrl,
+        view_state: ViewState | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._client = client
+        # The window's, shared with the other pages; its own if none.
+        self.view_state = view_state if view_state is not None else ViewState()
         self._dialogs = dialogs or Dialogs()
         self._base: Settings | None = None  # as saved; None: nothing loaded
         self._base_draft = Draft()
@@ -190,6 +196,7 @@ class SettingsPage(QWidget):
 
     def _build_monitor_rows(self) -> None:
         indent = theme.space(3)
+        self.unused_chip = UnusedChip(self)
         self.monitor_combo = combo(self, "Monitor")
         self.monitor_row = SettingRow(
             "Monitor",
@@ -203,7 +210,7 @@ class SettingsPage(QWidget):
         self.forget_button = theme.TextButton("Forget monitor", self)
         self.away_row = SettingRow(
             "",
-            "Not drawn; it keeps its settings until it is back",
+            "It keeps its settings until it is back",
             control_row(self.forget_button, QWidget(self)),
             parent=self,
             indent=indent,
@@ -251,6 +258,7 @@ class SettingsPage(QWidget):
         self.monitors_view.set_heights(220, 320, 0.25)
         self.monitors_view.set_clickable(True)
         self.monitors_view.clicked.connect(self.select_monitor)
+        self.unused_chip.toggled.connect(self._unused_toggled)
         self.loader.loaded.connect(self._image_loaded)
         self.revert_button.setToolTip("Back to the saved settings")
         self.revert_button.clicked.connect(self.revert)
@@ -301,9 +309,10 @@ class SettingsPage(QWidget):
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, theme.space(2), 0, theme.space(2))
         layout.setSpacing(0)
-        layout.addLayout(
-            self._section("Monitors", "Click a monitor to set it up", content)
-        )
+        monitors = self._section("Monitors", "Click a monitor to set it up", content)
+        monitors.setSpacing(theme.space(1.5))  # as on Home
+        monitors.addWidget(self.unused_chip)
+        layout.addLayout(monitors)
         layout.addWidget(self.monitors_view)
         layout.addSpacing(theme.space())
         rows = (
@@ -541,10 +550,10 @@ class SettingsPage(QWidget):
             self._blocker = "Nothing loaded"
             self._show_buttons(False)
             self.entries = []
-            self.monitors_view.show_overview(Overview(monitors=self._listed))
+            self._draw_listed()
             self._drawn = frozenset()
             return
-        self.entries = monitor_entries(self._listed, edited)
+        self.entries = self._monitor_entries(edited)
         self._show_monitor(edited)
         self.problems = problems(edited, self._base, paths.data_dir())
         for playlist in edited.playlists:
@@ -574,10 +583,41 @@ class SettingsPage(QWidget):
             self.status.setText(f"Changes: {changed}. Not saved yet.")
         self._draw(self._base, edited)
 
+    def _monitor_entries(self, edited: Draft) -> list[MonitorEntry]:
+        """The drop-down's, with or without the unused monitors (and the chip)."""
+        assert self._base is not None  # loaded (`_refresh`)
+        unused_ones = unused_monitors(self._listed, edited, self._base)
+        shown_all = self.view_state.state.show_unused_monitors
+        self.unused_chip.show_count(len(unused_ones), shown_all)
+        return monitor_entries(self._listed, edited, self._hidden(edited))
+
+    def _hidden(self, edited: Draft) -> list[MonitorId]:
+        """The unused monitors, unless they are shown: neither listed nor drawn."""
+        assert self._base is not None  # loaded (`_refresh`)
+        if self.view_state.state.show_unused_monitors:
+            return []
+        return unused_monitors(self._listed, edited, self._base)
+
+    @Slot(bool)
+    def _unused_toggled(self, on: bool) -> None:
+        self.view_state.remember(show_unused_monitors=on)
+        self._refresh()
+
+    def _draw_listed(self) -> None:
+        """Nothing loaded: the monitors as listed, as Home shows them."""
+        listed = Overview(monitors=self._listed)
+        hidden = unused(listed)
+        shown_all = self.view_state.state.show_unused_monitors
+        self.unused_chip.show_count(len(hidden), shown_all)
+        self.monitors_view.show_overview(
+            listed if shown_all else without(listed, hidden)
+        )
+
     def _draw(self, base: Settings, edited: Draft) -> None:
         """The drawing as edited: each monitor's playlist, image and look."""
         current = current_images(base, edited, self._shown)
-        self.monitors_view.show_overview(drawing(edited, self._listed, current))
+        hidden = self._hidden(edited)
+        self.monitors_view.show_overview(drawing(edited, self._listed, current, hidden))
         self._drawn = frozenset(current.values())
         for image in current.values():
             self._give_image(image)
@@ -726,8 +766,8 @@ class SettingsPage(QWidget):
     def _forget(self) -> None:
         edited = self.edited()
         if edited is not None and self.selected is not None:
+            # Still selected while listed (switched off), else the first one.
             self._monitors = edited.without_monitor(self.selected).monitors
-            self.selected = None  # the first one, as it is no longer listed
             self._refresh()
 
     # -- saving ------------------------------------------------------------------

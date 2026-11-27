@@ -7,7 +7,9 @@ it scales the whole desktop (positions may be negative: a monitor left of
 the main one starts at a negative x) to fit an area, keeping aspect ratios.
 Detached monitors have no position on the desktop; they are drawn after
 the arrangement, in a row to its right, at their last known size (else
-1920×1080), dimmed and marked "off".
+1920×1080), dimmed and marked "off". The pages leave out the detached
+ones the settings don't mention (`unused`); Settings shows them on request
+(`UnusedChip`).
 
 `MonitorsView` paints it: each monitor with a preview of the current image
 of its playlist, and under each its name, resolution and playlist ("no
@@ -34,13 +36,13 @@ emits `clicked` with its id. Its height follows its width within limits
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
 
 from PIL import Image
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtGui import (
     QColor,
     QMouseEvent,
@@ -58,6 +60,7 @@ from ...core.model import Look, MonitorId
 from ...core.settings import PlaylistId
 from ...protocol import DesktopMonitor, Overview, PlaylistView
 from . import theme
+from .controls import FilterChip
 from .thumbnails import PREVIEW_SIDE, to_qimage
 
 DEFAULT_SIZE = (1920, 1080)  # for a detached monitor never seen attached
@@ -184,6 +187,52 @@ def playlists_by_monitor(overview: Overview) -> dict[MonitorId, PlaylistView]:
         for member in playlist.monitors:
             result.setdefault(member.id, playlist)
     return result
+
+
+def unused(overview: Overview) -> list[MonitorId]:
+    """
+    The switched-off monitors the settings don't mention: on no playlist,
+    with the default look. Home leaves them out (`without`), Settings
+    unless `UnusedChip` is on; why: docs/architecture.md, "Monitor identity".
+    """
+    driven = playlists_by_monitor(overview)
+    return [
+        m.id
+        for m in overview.monitors
+        if not m.attached and m.id not in driven and m.look == Look()
+    ]
+
+
+UNUSED_HELP = (
+    "Switched-off monitors no playlist uses. Windows keeps listing a "
+    "monitor after a driver reinstall gives it a new id."
+)
+
+
+class UnusedChip(FilterChip):
+    """
+    *Show unused (N)* in Settings' Monitors header: on while the unused
+    monitors are drawn and listed. Hidden while there are none.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("", parent)
+        self.setFont(theme.scaled_font(self.font(), theme.CONTROL_TEXT))
+        self.setVisible(False)
+
+    def show_count(self, count: int, shown: bool) -> None:
+        """The unused monitors' `count`, and whether they are `shown`."""
+        with QSignalBlocker(self):  # the state shown, not a click
+            self.setChecked(shown)
+        self.set_label(f"Show unused ({count})")  # fits it to the check too
+        self.setToolTip(UNUSED_HELP)
+        self.setVisible(count > 0)
+
+
+def without(overview: Overview, hidden: Collection[MonitorId]) -> Overview:
+    """The overview without the `hidden` monitors."""
+    shown = tuple(m for m in overview.monitors if m.id not in hidden)
+    return overview.model_copy(update={"monitors": shown})
 
 
 def _name_of(playlist: PlaylistView | None) -> str | None:
