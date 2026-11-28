@@ -5,7 +5,7 @@ import sys
 assert sys.platform == "win32"  # pylint: disable=wrong-import-position
 
 # pylint: disable=wrong-import-position,wrong-import-order
-import winsound
+import winsound  # pylint: disable=import-error  # Windows only (CI lints on Linux)
 from pathlib import Path
 
 from wallpaper_py.core.model import WallpaperError
