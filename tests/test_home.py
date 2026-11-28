@@ -390,6 +390,26 @@ def test_window_draws_the_overview(
     assert fantasy.details.text().endswith("shuffle · manual")
 
 
+def test_unused_monitors_are_not_drawn(page: HomePage, client: FakeClient) -> None:
+    """
+    A switched-off monitor on no playlist and with the default look is left
+    out (`arrangement.unused`); a switched-off one the settings mention is not.
+    """
+    old = DesktopMonitor(id=MonitorId("aw-old"), name="DELA246", geometry=None)
+    looked = DesktopMonitor(
+        id=MonitorId("u27"), name="U27", geometry=None, look=Look(ImageMode.FIT)
+    )
+    client.publish(
+        OVERVIEW.model_copy(update={"monitors": (*OVERVIEW.monitors, old, looked)})
+    )
+
+    def drawn() -> set[str]:
+        return {str(p.monitor.id) for p in page.monitors_view.placed()}
+
+    assert drawn() == {"aw", "plx", "zero", "tv", "u27"}  # zero: on fantasy
+    assert page.monitors_heading.text() == "Monitors (5)"
+
+
 def colour_at(pixmap: QPixmap | None, x: float, y: float) -> tuple[int, int, int]:
     """The colour at (x, y), as fractions of the pixmap's size."""
     assert pixmap is not None

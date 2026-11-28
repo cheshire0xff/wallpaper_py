@@ -19,7 +19,7 @@ from wallpaper_py.app.ui.enlarged import EnlargedView
 from wallpaper_py.app.ui.library import UPCOMING, LibraryPage
 from wallpaper_py.app.ui.library_grids import GridTab
 from wallpaper_py.app.ui.tiles import Sources
-from wallpaper_py.app.ui.ui_state import UiState, load_ui_state
+from wallpaper_py.app.ui.ui_state import UiState, ViewState, load_ui_state
 from wallpaper_py.core.library import path_key
 from wallpaper_py.core.service import Change, ListStats, PlaylistStats
 from wallpaper_py.core.settings import Order
@@ -158,7 +158,7 @@ class Pages:
         page = LibraryPage(
             self._client,
             confirm=confirm or Confirm(),
-            state_file=self._state_file,
+            view_state=ViewState(self._state_file),
             database=self._database,
         )
         self._qtbot.addWidget(page)

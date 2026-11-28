@@ -1,10 +1,14 @@
 """
 The window's view state: what it shows, remembered between openings (the
-Library's playlist and tab, each grid tab's sort and chips). Not
-settings: no revision, never on the socket, nothing the daemon reads.
-Written only by the window process, to
-`paths.ui_state()` (in the data directory, which About lists; not
+Library's playlist and tab, each grid tab's sort and chips; whether
+Settings shows the unused monitors). Not settings: no revision, never on
+the socket, nothing the daemon reads. Written only by the window process,
+to `paths.ui_state()` (in the data directory, which About lists; not
 `QSettings`, which is the registry on Windows).
+
+The window holds one `ViewState` for the pages that remember something
+(each writes the whole file, so a copy per page would undo another page's
+change).
 
 A missing or unreadable file gives the defaults, logged, never an error
 shown: losing it only loses where the window was. So does one of an older
@@ -22,6 +26,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from ...core import paths
 from .entries import Sort
 
 log = logging.getLogger(__name__)
@@ -40,6 +45,22 @@ class UiState(BaseModel):
     library_sorts: dict[GridName, Sort] = {}
     library_switches: dict[GridName, bool] = {}  # Hide removed, Only <playlist>
     library_badges: dict[GridName, bool] = {}  # shown (default: yes)
+    # Settings: also the switched-off monitors the settings don't mention
+    # (arrangement.unused).
+    show_unused_monitors: bool = False
+
+
+class ViewState:
+    """The window's `UiState` and its file."""
+
+    def __init__(self, file: Path | None = None) -> None:
+        self._file = file if file is not None else paths.ui_state()
+        self.state = load_ui_state(self._file)
+
+    def remember(self, **changes: object) -> None:
+        """Change some fields and write the file."""
+        self.state = self.state.model_copy(update=changes)
+        save_ui_state(self._file, self.state)
 
 
 def load_ui_state(file: Path) -> UiState:

@@ -11,7 +11,10 @@ their toggles (favourite, hold) show the daemon's state from the overview,
 never the click. A command's error shows in its row, not as a dialog.
 Pointing at a row (or at a monitor) highlights the playlist in both: a
 faint fill on the row, an accent outline on its monitors. Without
-playlists, it says so, with a button to Settings (`page_wanted`).
+playlists, it says so, with a button to Settings (`page_wanted`). The
+switched-off monitors the settings don't mention are left out of the
+drawing (`arrangement.unused`): nothing rotates there, and they are set up
+or forgotten in Settings (its *Show unused*).
 
 Image details (dimensions, file size), thumbnails and the small copies the
 monitor previews are rendered from are read from the files by
@@ -55,10 +58,11 @@ from ...texts import format_size, members, not_rotating, rounded_duration
 from ..client import Client, OneAtATime, ReplyTo
 from . import theme
 from .header import PageHeader
-from .arrangement import MonitorsView
+from .arrangement import MonitorsView, unused, without
 from .thumbnails import ROW_THUMBNAIL, ImageInfo, Thumbnail, ThumbnailLoader
 
 COUNTDOWN_MS = 1000
+
 
 Clock = Callable[[], float]
 
@@ -518,8 +522,7 @@ class HomePage(QWidget):
             return
         self._overview = overview
         self.banner.set_message(f"Error: {overview.error}" if overview.error else None)
-        self.monitors_heading.setText(f"Monitors ({len(overview.monitors)})")
-        self.monitors_view.show_overview(overview)
+        self._show_monitors(overview)
         self._update_rows(overview)
         current = [p.current for p in overview.playlists if p.current is not None]
         self.loader.want(current)
@@ -527,6 +530,12 @@ class HomePage(QWidget):
             self._give_thumbnail(path)
         self._refresh_details()
         self._ask_status()
+
+    def _show_monitors(self, overview: Overview) -> None:
+        """The drawing and its heading, without the unused monitors."""
+        shown = without(overview, unused(overview))
+        self.monitors_heading.setText(f"Monitors ({len(shown.monitors)})")
+        self.monitors_view.show_overview(shown)
 
     @Slot(str)
     def show_error(self, message: str) -> None:

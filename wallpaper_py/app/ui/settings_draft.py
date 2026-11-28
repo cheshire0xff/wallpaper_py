@@ -10,7 +10,8 @@ that don't read, then the daemon's own checks (core.settings), which it
 runs again when it saves.
 
 Also what the page derives from a draft: monitor labels for the
-drop-down (`monitor_entries`), what a playlist is shown on, the summary of
+drop-down (`monitor_entries`, without the `unused_monitors` unless they
+are shown), what a playlist is shown on, the summary of
 a closed playlist, what changed (`change_summary`) and what the drawing
 shows (`drawing`, with `current_images`).
 """
@@ -126,6 +127,7 @@ class Draft:
     monitors: tuple[MonitorSettings, ...] = ()
     pause_when_locked: bool = True
     pause_when_idle: str | None = DEFAULT_IDLE  # a duration as typed; None: never
+    rotation_sound: bool = False
     favourites_file: str = ""  # "": the default
     to_remove_file: str = ""
 
@@ -148,6 +150,7 @@ class Draft:
             monitors=settings.monitors,
             pause_when_locked=settings.pause_when_locked,
             pause_when_idle=None if idle is None else format_duration(idle),
+            rotation_sound=settings.rotation_sound,
             favourites_file=str(settings.favourites_file or ""),
             to_remove_file=str(settings.to_remove_file or ""),
         )
@@ -254,6 +257,7 @@ class Draft:
             monitors=tuple(m for m in self.monitors if m != MonitorSettings(id=m.id)),
             pause_when_locked=self.pause_when_locked,
             pause_when_idle=duration(self.pause_when_idle),
+            rotation_sound=self.rotation_sound,
             favourites_file=_list_file(self.favourites_file),
             to_remove_file=_list_file(self.to_remove_file),
         )
@@ -365,14 +369,34 @@ class MonitorEntry:
     state: State
 
 
+def unused_monitors(
+    listed: Sequence[DesktopMonitor], draft: Draft, base: Settings
+) -> list[MonitorId]:
+    """
+    The switched-off monitors neither the saved settings (`base`) nor the
+    draft mention (`arrangement.unused`; a row with only the defaults is
+    none): one the edit forgets stays listed until it is saved.
+    """
+    return [
+        m.id
+        for m in listed
+        if m.geometry is None
+        and draft.monitor(m.id) == MonitorSettings(id=m.id)
+        and _row(base, m.id) is None
+    ]
+
+
 def monitor_entries(
-    listed: Sequence[DesktopMonitor], draft: Draft
+    listed: Sequence[DesktopMonitor],
+    draft: Draft,
+    hidden: Collection[MonitorId] = (),
 ) -> list[MonitorEntry]:
     """
     Every monitor the page can set up: the attached ones left to right,
-    then the switched-off ones, then those the settings have but the
-    desktop doesn't list now (not connected). Monitors sharing a name get
-    their resolution and a number (`arrangement.twins`).
+    then the switched-off ones (but the `hidden` ones), then those the
+    settings have but the desktop doesn't list now (not connected).
+    Monitors sharing a name get their resolution and a number
+    (`arrangement.twins`).
     """
     numbers = twins(listed)
     attached = sorted(
@@ -387,7 +411,7 @@ def monitor_entries(
             name = f"{name} · {width}×{height} · {twin[0]} of {twin[1]}"
         entries.append(MonitorEntry(monitor.id, name, name, "drawn"))
     for monitor in listed:
-        if monitor.geometry is None:
+        if monitor.geometry is None and monitor.id not in hidden:
             entries.append(
                 MonitorEntry(
                     monitor.id, f"{monitor.name} · switched off", monitor.name, "off"
@@ -421,7 +445,7 @@ def shown_on(
 ) -> list[str]:
     """
     The monitors a playlist is on, as the texts name them, in the order of
-    `entries` (left to right, then those not drawn).
+    `entries` (left to right, then switched off, then not connected).
     """
     members = draft.members(playlist_id)
     shown = []
@@ -471,6 +495,7 @@ _PLAYLIST_FIELDS = (
 _GENERAL_FIELDS = (
     ("pausing while locked", "pause_when_locked"),
     ("the idle pause", "pause_when_idle"),
+    ("the rotation sound", "rotation_sound"),
     ("the favourites file", "favourites_file"),
     ("the to-remove file", "to_remove_file"),
 )
@@ -620,10 +645,13 @@ def drawing(
     draft: Draft,
     listed: tuple[DesktopMonitor, ...],
     current: Mapping[str, Path] | None = None,
+    hidden: Collection[MonitorId] = (),
 ) -> Overview:
     """
-    What the drawing shows: the attached monitors with their looks and the
-    playlists as edited, each with its `current` image (by playlist id).
+    What the drawing shows: the listed monitors but the `hidden` ones
+    (`unused_monitors`), with their looks, and the playlists as edited,
+    each with its `current` image (by playlist id). As on Home, the
+    switched-off ones are drawn off, to the right.
     """
     current = current or {}
     names = {m.id: m.name for m in listed}
@@ -641,9 +669,9 @@ def drawing(
         )
         for playlist in draft.playlists
     )
-    attached = tuple(
+    shown = tuple(
         m.model_copy(update={"look": draft.monitor(m.id).look})
         for m in listed
-        if m.attached
+        if m.id not in hidden
     )
-    return Overview(playlists=playlists, monitors=attached)
+    return Overview(playlists=playlists, monitors=shown)
