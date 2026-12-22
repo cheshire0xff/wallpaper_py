@@ -1,6 +1,7 @@
 """
 Home: the monitor arrangement to scale, the playlist rows' text, hover,
-and the buttons, all through a fake Client (never a real app).
+the buttons and the menu, all through a fake Client and a fake desktop
+(never a real app).
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, QUrl
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -33,7 +34,7 @@ from wallpaper_py.app.ui.thumbnails import (
     Thumbnail,
     ThumbnailLoader,
 )
-from wallpaper_py.core.model import ImageMode, Look, MonitorId
+from wallpaper_py.core.model import ImageMode, Look, MonitorId, WallpaperError
 from wallpaper_py.core.service import Change
 from wallpaper_py.core.settings import Order
 from wallpaper_py.protocol import (
@@ -55,6 +56,7 @@ from wallpaper_py.protocol import (
 from wallpaper_py.texts import format_size
 
 from .fake_client import FakeClient as BaseFakeClient
+from .test_image_menu import FakeDesktop, choose, enabled, right_click, texts
 
 AW = DesktopMonitor(
     id=MonitorId("aw"),
@@ -342,14 +344,22 @@ def fixture_clock() -> Clock:
     return Clock()
 
 
+@pytest.fixture(name="desktop")
+def fixture_desktop() -> FakeDesktop:
+    return FakeDesktop()
+
+
 @pytest.fixture(name="page")
-def fixture_page(qtbot: QtBot, client: FakeClient, clock: Clock) -> Iterator[HomePage]:
+def fixture_page(
+    qtbot: QtBot, client: FakeClient, clock: Clock, desktop: FakeDesktop
+) -> Iterator[HomePage]:
     loader = ThumbnailLoader(Sizes(480, (176, 99)), fake_decode)
-    page = HomePage(client, loader, clock)
+    page = HomePage(client, loader, clock, image_actions=desktop.actions())
     qtbot.addWidget(page)
     page.resize(1000, 800)
     page.show()
     yield page
+    page.shutdown()
     loader.close()
 
 
@@ -597,6 +607,89 @@ def test_errors_show_in_the_row(page: HomePage, client: FakeClient) -> None:
     )
     on_reply(NextResult(playlist="fantasy", change=change))
     assert row.message.isHidden()
+
+
+def full_paths(tmp_path: Path) -> Overview:
+    """OVERVIEW with images at full paths here (a daemon's always are)."""
+    playlists = tuple(
+        p.model_copy(update={"current": tmp_path / p.current.name})
+        for p in OVERVIEW.playlists
+        if p.current is not None
+    )
+    return OVERVIEW.model_copy(update={"playlists": playlists})
+
+
+def test_a_right_click_on_a_row_opens_its_images_menu(
+    page: HomePage, client: FakeClient, desktop: FakeDesktop, tmp_path: Path
+) -> None:
+    client.publish(full_paths(tmp_path))
+    row = page.rows["konachan-id"]
+    right_click(row, row.title.geometry().center())
+    assert page.menu.isVisible()
+    assert texts(page.menu.entries()) == [
+        "Favourite",
+        None,
+        "Open in default app",
+        "Show in folder",
+        "Copy path",
+    ]
+    choose(page.menu, "Favourite")
+    image = tmp_path / "123.jpg"
+    # By path: the image the menu was opened on, if it rotated since.
+    assert client.commands() == [MarkRequest(command="fav", image=image)]
+    _, on_reply = client.calls[-1]
+    on_reply(ErrorReply.make("failed", "favourites.txt is busy"))
+    assert row.message.text() == "favourites.txt is busy"  # as a button's
+    right_click(row, row.image.geometry().center())
+    choose(page.menu, "Open in default app")
+    assert row.message.isHidden()  # a new command clears it
+    assert desktop.opened == [QUrl.fromLocalFile(str(image))]
+    desktop.opens = False
+    right_click(row, row.image.geometry().center())
+    choose(page.menu, "Open in default app")
+    assert row.message.text() == "Can't open 123.jpg in the default app"
+    assert not row.message_icon.isHidden()
+
+
+def test_a_right_click_on_a_monitor_opens_its_playlists_menu(
+    qtbot: QtBot,
+    page: HomePage,
+    client: FakeClient,
+    desktop: FakeDesktop,
+    tmp_path: Path,
+) -> None:
+    client.publish(full_paths(tmp_path))
+    view = page.monitors_view
+    boxes = {str(p.monitor.id): p.box for p in view.placed()}
+
+    def centre(monitor_id: str) -> QPoint:
+        box = boxes[monitor_id]
+        return QPoint(round(box.x + box.width / 2), round(box.y + box.height / 2))
+
+    right_click(view, centre("tv"))  # on no playlist: nothing to act on
+    assert not page.menu.isVisible()
+    right_click(view, centre("plx"))  # konachan's
+    assert page.menu.isVisible()
+    desktop.error = WallpaperError("busctl is missing: install systemd")
+    choose(page.menu, "Show in folder")
+    row = page.rows["konachan-id"]
+    qtbot.waitUntil(row.message.isVisible)  # in its row: no other place to say it
+    assert desktop.shown == [tmp_path / "123.jpg"]
+    assert row.message.text() == (
+        "Can't show 123.jpg in its folder: busctl is missing: install systemd"
+    )
+
+
+def test_nothing_shown_has_no_menu(page: HomePage, client: FakeClient) -> None:
+    nothing = KONACHAN.model_copy(update={"current": None})
+    client.publish(Overview(playlists=(nothing,)))
+    row = page.rows["konachan-id"]
+    right_click(row, row.title.geometry().center())
+    assert not page.menu.isVisible()
+    favourite_unread = KONACHAN.model_copy(update={"favourite": None})
+    client.publish(Overview(playlists=(favourite_unread,)))
+    right_click(row, row.title.geometry().center())
+    assert "Favourite" not in enabled(page.menu.entries())
 
 
 def test_no_playlists_offers_settings(page: HomePage, client: FakeClient) -> None:

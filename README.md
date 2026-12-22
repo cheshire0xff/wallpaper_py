@@ -169,7 +169,9 @@ and accent. It logs to `ui.log` next to `wallpaper.log`.
 - **Home** (`wallpaper ui`, tray *Open wallpaper_py*): the monitors to
   scale with their current wallpapers, and a row per playlist with
   previous / next, favourite, remove and hold. Pointing at a row outlines
-  its monitors.
+  its monitors. A right-click on a row or a monitor opens a menu for the
+  image it shows: favourite, open in your default app, show in its folder,
+  copy its path.
 - **Settings** (`wallpaper ui settings`, tray *Settings…*). *Playlists*:
   click a monitor in the drawing (or pick it from the *Monitor* list, which
   also has monitors that are switched off or not connected) to choose its
@@ -191,7 +193,10 @@ and accent. It logs to `ui.log` next to `wallpaper.log`.
   cycle…*). Each grid filters by name and sorts; badges mark favourites,
   images to remove and what is on screen. A click opens an image over the
   page: ← / → go through the grid's images, the wheel zooms, and it can be
-  marked a favourite or to remove, or shown now on a playlist. The
+  marked a favourite or to remove, or shown now on a playlist. A
+  right-click on a thumbnail (or on the open image) does the same from a
+  menu, and opens the image in your default app, shows it in its folder
+  or copies its path. The
   thumbnails are made in the background while the window is open (every
   playlist's folder and the lists) and kept in the thumbnail cache, so the
   next opening is fast; it deletes the ones no image needs any more. The

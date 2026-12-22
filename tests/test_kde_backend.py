@@ -20,6 +20,7 @@ assert sys.platform == "linux"
 from wallpaper_py.backends.kde import tools
 from wallpaper_py.backends.kde.backend import KdeBackend
 from wallpaper_py.backends.kde.edid import connector_name, monitor_name
+from wallpaper_py.backends.kde.files import show_in_folder
 from wallpaper_py.backends.kde.presence import KdePresence
 from wallpaper_py.core.setter import rendered_path
 from wallpaper_py.core.model import (
@@ -314,6 +315,24 @@ def test_a_tool_that_cant_be_run(tmp_path: Path) -> None:
     with pytest.raises(WallpaperError, match="can't be run"):
         tools.run([str(script)])
     assert KdePresence(lambda argv: tools.run([str(script)])).session_locked() is None
+
+
+def test_show_in_folder_asks_the_file_manager_by_uri() -> None:
+    asked: list[list[str]] = []
+
+    def record(argv: Sequence[str]) -> str:
+        asked.append(list(argv))
+        return ""  # ShowItems answers nothing
+
+    show_in_folder(Path("/pictures/konachan/a b.jpg"), record)
+    assert asked == [
+        [
+            *("busctl", "--user", "--json=short", "call"),
+            *("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1"),
+            *("org.freedesktop.FileManager1", "ShowItems"),
+            *("ass", "1", "file:///pictures/konachan/a%20b.jpg", ""),
+        ]
+    ]
 
 
 def test_presence() -> None:

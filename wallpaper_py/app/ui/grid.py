@@ -21,7 +21,9 @@ at its bottom: the file name around the match, the match in bold (so you
 see why it is there). Not on a missing tile, which shows its name already.
 
 Nothing is selected: a click opens the image enlarged (the grid tab's
-`open_requested`; enlarged.py), and `reveal` scrolls to it again after.
+`open_requested`; enlarged.py), and `reveal` scrolls to it again after. A
+right-click asks for the tile's menu (`menu_requested`; image_menu.py); the
+keyboard's menu key doesn't, as no tile is current.
 
 The tiles come from a `TileLoader` (tiles.py): each tile painted without
 its thumbnail asks for it, and the grid tells the loader which tiles are
@@ -49,16 +51,19 @@ from PySide6.QtCore import (
     QModelIndex,
     QObject,
     QPersistentModelIndex,
+    QPoint,
     QPointF,
     QRect,
     QRectF,
     QSize,
     Qt,
     QTimer,
+    Signal,
     Slot,
 )
 from PySide6.QtGui import (
     QColor,
+    QContextMenuEvent,
     QEnterEvent,
     QFont,
     QFontMetrics,
@@ -148,6 +153,9 @@ class GridModel(QAbstractListModel):
 
     def path(self, row: int) -> Path:
         return self._entries[row].path
+
+    def entry(self, row: int) -> Entry:
+        return self._entries[row]
 
     @override
     def rowCount(  # pylint: disable=invalid-name
@@ -376,6 +384,8 @@ class ImageGrid(QListView):
 
     # pylint: disable=too-many-instance-attributes
 
+    menu_requested = Signal(int, QPoint)  # the row right-clicked, where (global)
+
     def __init__(self, loader: TileLoader, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.loader = loader
@@ -487,6 +497,17 @@ class ImageGrid(QListView):
 
     def _rect(self, row: int) -> QRect:
         return self.visualRect(self.list_model.index(row))
+
+    @override
+    def contextMenuEvent(  # pylint: disable=invalid-name
+        self, event: QContextMenuEvent
+    ) -> None:
+        index = self.indexAt(event.pos())  # in the viewport, as the event's
+        if event.reason() != QContextMenuEvent.Reason.Mouse or not index.isValid():
+            event.ignore()  # the menu key: no tile is current
+            return
+        event.accept()
+        self.menu_requested.emit(index.row(), event.globalPos())
 
     # -- what is on screen ---------------------------------------------------------
 

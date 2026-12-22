@@ -1,7 +1,8 @@
 """
 Pick the platform pieces for the current desktop environment: wallpaper
 backend, presence hook, autostart, the per-thread setup they need, window
-focus between our processes, and playing a sound.
+focus between our processes, playing a sound, and showing a file in the
+file manager.
 """
 
 from __future__ import annotations
@@ -115,6 +116,27 @@ def play_sound(path: Path) -> None:
     else:
         raise WallpaperError(f"No sound player for platform={sys.platform!r}")
     play(path)
+
+
+def show_in_folder(path: Path) -> None:
+    """
+    Open the folder of `path` (absolute) in the file manager with the file
+    selected. Waits until the file manager has taken it, which may mean
+    starting it: call it off the main thread.
+
+    Raises:
+        WallpaperError: the file manager can't be reached, or refused (the
+            file isn't there, say).
+    """
+    if sys.platform == "win32":
+        # pylint: disable=import-outside-toplevel
+        from .windows.files import show_in_folder as show
+    elif sys.platform == "linux":
+        # pylint: disable=import-outside-toplevel
+        from .kde.files import show_in_folder as show
+    else:
+        raise WallpaperError(f"No file manager for platform={sys.platform!r}")
+    show(path)
 
 
 def get_autostart() -> Autostart:
