@@ -21,9 +21,14 @@ from pytestqt.qtbot import QtBot
 from wallpaper_py.app.ui.popups import MenuEntry, PopupMenu
 from wallpaper_py.app.ui.entries import Entry
 from wallpaper_py.app.ui.grid import Marks
-from wallpaper_py.app.ui.image_menu import ImageAction, ImageActions, image_menu
+from wallpaper_py.app.ui.image_menu import (
+    ImageAction,
+    ImageActions,
+    current_menu,
+    image_menu,
+)
 from wallpaper_py.core.model import WallpaperError
-from wallpaper_py.protocol import MarkRequest, PickRequest
+from wallpaper_py.protocol import MarkRequest, PickRequest, PlaylistView
 
 PLAYLISTS = [("konachan-id", "konachan"), ("fantasy-id", "fantasy")]
 # A menu's end with these playlists, the same for every image.
@@ -62,6 +67,16 @@ class FakeDesktop:
         return ImageActions(
             open_url=self.open_url, show_in_folder=self.show_in_folder, parent=parent
         )
+
+
+class Said:
+    """`failed`'s (origin, why), recorded."""
+
+    def __init__(self, said: list[tuple[object, str]]) -> None:
+        self.said = said
+
+    def __call__(self, origin: object, why: str) -> None:
+        self.said.append((origin, why))
 
 
 def texts(menu: Sequence[MenuEntry | None]) -> list[str | None]:
@@ -188,6 +203,38 @@ def test_a_lists_line_that_is_no_full_path_can_only_be_copied() -> None:
     assert named(menu, "Show on konachan").data is None
 
 
+def test_homes_menu_of_a_playlists_current_image(tmp_path: Path) -> None:
+    image = tmp_path / "a.jpg"
+    view = PlaylistView(
+        id="konachan-id",
+        name="konachan",
+        directory=tmp_path,
+        monitors=(),
+        current=image,
+        favourite=False,
+    )
+    favourite = view.model_copy(update={"favourite": True})
+    assert texts(current_menu(favourite)) == ["Remove from favourites", None] + [
+        "Open in default app",
+        "Show in folder",
+        "Copy path",
+    ]
+    assert enabled(current_menu(favourite)) == [
+        "Remove from favourites",
+        "Open in default app",
+        "Show in folder",
+        "Copy path",
+    ]
+    # By path, not by playlist: the image it was opened on, if it rotated since.
+    assert named(current_menu(favourite), "Remove from favourites").data == (
+        MarkRequest(command="unfav", image=image)
+    )
+    # favourites.txt not read yet: greyed; nothing shown yet: no menu.
+    unread = view.model_copy(update={"favourite": None})
+    assert "Favourite" not in enabled(current_menu(unread))
+    assert not current_menu(view.model_copy(update={"current": None}))
+
+
 # -- what it does here ----------------------------------------------------------------
 
 
@@ -195,13 +242,13 @@ def test_open_in_the_default_app(
     actions: ImageActions, desktop: FakeDesktop, tmp_path: Path
 ) -> None:
     image = tmp_path / "a.jpg"
-    why: list[str] = []
-    actions.failed.connect(why.append)
+    why: list[tuple[object, str]] = []
+    actions.failed.connect(Said(why))
     actions.do(ImageAction.OPEN_EXTERNALLY, image)
     assert desktop.opened == [QUrl.fromLocalFile(str(image))] and not why
     desktop.opens = False  # no app for it
-    actions.do(ImageAction.OPEN_EXTERNALLY, image)
-    assert why == ["can't open a.jpg in the default app"]
+    actions.do(ImageAction.OPEN_EXTERNALLY, image, "row")
+    assert why == [("row", "can't open a.jpg in the default app")]
 
 
 def test_copy_path(actions: ImageActions, tmp_path: Path) -> None:
@@ -214,8 +261,8 @@ def test_show_in_folder_waits_off_the_main_thread_and_says_why_not(
     qtbot: QtBot, actions: ImageActions, desktop: FakeDesktop, tmp_path: Path
 ) -> None:
     image = tmp_path / "a.jpg"
-    why: list[str] = []
-    actions.failed.connect(why.append)
+    why: list[tuple[object, str]] = []
+    actions.failed.connect(Said(why))
     actions.do(ImageAction.SHOW_IN_FOLDER, image)
     actions.wait()
     assert desktop.shown == [image]
@@ -224,9 +271,10 @@ def test_show_in_folder_waits_off_the_main_thread_and_says_why_not(
     assert not why
     desktop.error = WallpaperError("busctl is missing: install systemd")
     with qtbot.waitSignal(actions.failed):
-        actions.do(ImageAction.SHOW_IN_FOLDER, image)
-    assert why == ["can't show a.jpg in its folder: busctl is missing: install systemd"]
+        actions.do(ImageAction.SHOW_IN_FOLDER, image, "row")
+    message = "can't show a.jpg in its folder: busctl is missing: install systemd"
+    assert why == [("row", message)]  # where it was asked from
     desktop.error = RuntimeError("a bug")  # logged, and still said
     with qtbot.waitSignal(actions.failed):
         actions.do(ImageAction.SHOW_IN_FOLDER, image)
-    assert why[-1] == "can't show a.jpg in its folder: a bug"
+    assert why[-1] == (None, "can't show a.jpg in its folder: a bug")

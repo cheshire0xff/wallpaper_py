@@ -14,6 +14,9 @@ the enlarged image (docs/plan.md, Phase 7, "Image menu"):
     Show in folder
     Copy path
 
+Home has a smaller one (`current_menu`), on a playlist's row or one of its
+monitors, for the image shown now: its favourite toggle and the last three.
+
 `image_menu` makes its entries from the image, the lists as the page last
 read them (a toggle says what choosing it does, as the enlarged view's
 buttons: the lists decide, never the click), the playlists, and whether
@@ -29,7 +32,7 @@ editing the file by hand: the lists never drop an entry by themselves
 
 Each entry carries what it asks for, as the tray's items do: a request for
 the daemon, which whoever opened the menu sends (its error shows there),
-or an `ImageAction`. *Open* is the page's; `ImageActions` does the others,
+or an `ImageAction`. *Open* is the Library's; `ImageActions` does the others,
 here: opening the file in the system's default app, showing it in the file
 manager (off the main thread, as the file manager may have to start:
 `backends.show_in_folder`), and copying its path.
@@ -49,7 +52,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from ... import backends
 from ...core.model import WallpaperError
 from ...core.settings import PlaylistId
-from ...protocol import MarkCommand, MarkRequest, PickRequest
+from ...protocol import MarkCommand, MarkRequest, PickRequest, PlaylistView
 from .entries import Entry
 from .grid import Marks
 from .jobs import Jobs
@@ -110,13 +113,29 @@ def image_menu(
     for playlist_id, name in playlists:
         pick = PickRequest(target=playlist_id, image=image) if full else None
         menu.append(MenuEntry(f"Show on {name}", pick, enabled=there and not listed))
-    menu += [
-        None,
+    return menu + [None, *_actions(there)]
+
+
+def current_menu(view: PlaylistView) -> list[MenuEntry | None]:
+    """
+    Home's menu of `view`'s current image: its favourite toggle (as the
+    overview has it, as the row's button), then the actions. Empty while
+    nothing is shown.
+    """
+    image = view.current
+    if image is None:
+        return []
+    toggle = _toggle(image, _FAVOURITES, view.favourite, gone=False)
+    return [toggle, None, *_actions(image.is_absolute())]
+
+
+def _actions(there: bool) -> list[MenuEntry]:
+    """The last entries: an image's actions (`there`: its file may be)."""
+    return [
         MenuEntry("Open in default app", ImageAction.OPEN_EXTERNALLY, enabled=there),
         MenuEntry("Show in folder", ImageAction.SHOW_IN_FOLDER, enabled=there),
         MenuEntry("Copy path", ImageAction.COPY_PATH),
     ]
-    return menu
 
 
 def _toggle(image: Path, toggle: _Toggle, on: bool | None, gone: bool) -> MenuEntry:
@@ -142,11 +161,12 @@ ShowInFolder = Callable[[Path], None]
 class ImageActions(QObject):
     """
     Does an `ImageAction` (but *Open*) on an image, and says why one didn't
-    work (`failed`, for a banner). `close()` before the owner goes away: it
-    waits for a file manager call under way.
+    work (`failed`, with the `origin` that `do` was given: where to show
+    it). `close()` before the owner goes away: it waits for a file manager
+    call under way.
     """
 
-    failed = Signal(str)  # why: "can't …"
+    failed = Signal(object, str)  # origin, why: "can't …"
 
     def __init__(
         self,
@@ -161,14 +181,16 @@ class ImageActions(QObject):
         self._jobs = Jobs(parent=self)
         self._jobs.done.connect(self._shown)
 
-    def do(self, action: ImageAction, image: Path) -> None:
+    def do(self, action: ImageAction, image: Path, origin: object = None) -> None:
         match action:
             case ImageAction.OPEN_EXTERNALLY:
                 if not self._open_url(QUrl.fromLocalFile(str(image))):
-                    self.failed.emit(f"can't open {image.name} in the default app")
+                    why = f"can't open {image.name} in the default app"
+                    self.failed.emit(origin, why)
             case ImageAction.SHOW_IN_FOLDER:
                 backends.allow_foreground()  # now, while the click still counts
-                self._jobs.run(image, partial(_show, self._show_in_folder, image))
+                work = partial(_show, self._show_in_folder, image)
+                self._jobs.run(origin, work)
             case ImageAction.COPY_PATH:
                 QGuiApplication.clipboard().setText(str(image))
             case ImageAction.OPEN:
@@ -182,10 +204,9 @@ class ImageActions(QObject):
         self._jobs.close()
 
     @Slot(object, object)
-    def _shown(self, image: Path, error: str | None) -> None:
-        del image
+    def _shown(self, origin: object, error: str | None) -> None:
         if error is not None:
-            self.failed.emit(error)
+            self.failed.emit(origin, error)
 
 
 def _show(show: ShowInFolder, image: Path) -> str | None:

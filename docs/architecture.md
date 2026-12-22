@@ -50,8 +50,9 @@ app/                          PySide6 (Qt only here); two processes
     library_stats.py  StatsTab: a playlist's numbers, Rescan, Reset cycle…
     enlarged.py  EnlargedView: one image over the page, read at full size,
                  zoom and pan (ImageCanvas), the info card, the toggles, Show on
-    image_menu.py  an image's right-click menu: its entries (image_menu),
-                 ImageActions (default app, show in folder, copy path)
+    image_menu.py  an image's right-click menu: its entries (image_menu;
+                 Home's, current_menu), ImageActions (default app, show
+                 in folder, copy path)
     entries.py   Entry (a tile: path, order, keys worked out once), the
                  readers (folder, lists, history), sorting and filtering
     grid.py      ImageGrid: a QListView of fixed-size tiles over a list model
@@ -263,7 +264,9 @@ nothing (a click opens), and choosing several waits for Selection
 (docs/plan.md). The menu is painted (`PopupMenu`), as the drop-down's list
 is, since a `QMenu` is drawn by the style. Show in folder goes through the
 backends (a shell call on Windows, D-Bus on KDE) on a pool thread: the
-file manager may have to start first.
+file manager may have to start first. Home's menu is a part of the
+Library's for the image a playlist shows now, by path too, so a rotation
+between opening it and choosing doesn't make it act on the next image.
 
 **Previews are virtual monitors.** `MonitorsView` renders each monitor's
 image with the app's own renderer (`imaging.render`), for the monitor's

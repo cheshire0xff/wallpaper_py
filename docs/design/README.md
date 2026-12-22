@@ -61,7 +61,8 @@ usable.
   and the info card on the page tone over the image's bottom left. A
   right-click on a tile or the enlarged image opens its menu: text only,
   no icons, what a click does anyway (*Open*) in bold, greyed what can't
-  work for that image.
+  work for that image. Home's rows and monitors open a shorter one for
+  the image shown now.
 
 ## Files
 

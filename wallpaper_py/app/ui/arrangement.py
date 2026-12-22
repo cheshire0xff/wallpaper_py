@@ -30,7 +30,9 @@ playlist's monitors in the accent (`set_highlight`), so the accent only
 ever means "what you point at" or, on the Settings page, "what you are
 setting up" (`set_selected`: outlined, a little apart from the monitor).
 Made clickable (`set_clickable`, the settings page), a click on a monitor
-emits `clicked` with its id. Its height follows its width within limits
+emits `clicked` with its id. A right-click on a monitor on a playlist
+emits `menu_requested` (Home opens a menu there). Its height follows its
+width within limits
 (`set_heights`).
 """
 
@@ -42,9 +44,19 @@ from pathlib import Path
 from typing import override
 
 from PIL import Image
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, Signal, Slot
+from PySide6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSignalBlocker,
+    Qt,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import (
     QColor,
+    QContextMenuEvent,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -287,6 +299,8 @@ class MonitorsView(QWidget):
 
     hovered = Signal(object)  # the id of the playlist under the pointer, or None
     clicked = Signal(object)  # a monitor's MonitorId (only while clickable)
+    # A right-click on a monitor: its playlist's id, where (global).
+    menu_requested = Signal(object, QPoint)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -421,6 +435,16 @@ class MonitorsView(QWidget):
     def leaveEvent(self, event: QEvent) -> None:  # pylint: disable=invalid-name
         super().leaveEvent(event)
         self._set_hovered(None)
+
+    @override
+    def contextMenuEvent(  # pylint: disable=invalid-name
+        self, event: QContextMenuEvent
+    ) -> None:
+        playlist = self.playlist_at(QPointF(event.pos()))
+        if playlist is None:
+            event.ignore()  # a monitor on no playlist, or none
+        else:
+            self.menu_requested.emit(playlist, event.globalPos())
 
     def _set_hovered(self, playlist: PlaylistId | None) -> None:
         if playlist != self._hovered:

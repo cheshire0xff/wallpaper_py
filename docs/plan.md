@@ -129,8 +129,12 @@ file can still be taken off its list (else only by editing the file);
 *Show on* greyed for an image listed to remove (`pick` refuses it).
 Decided against until missed: deleting or trashing the file (the app
 never deletes images), icons in the menu, the menu key on the grid (no
-tile is current). Left: a menu on Home's row thumbnail (it is the
-playlist's current image, so its menu would be the row's).
+tile is current). Home has a smaller one, on a row or a monitor, for the
+playlist's current image: *Favourite* and the last three. Decided against
+there: *Show on* and the to-remove toggle (the row's *Remove* lists the
+image and moves on, which is what Home means by it; listing the image
+still shown would leave it up), and the row's other buttons, which are
+right there.
 
 Sizes on disk of the render and thumbnail caches in About: never worked
 out on the main thread (walking a 20k-image thumbnail cache would stall

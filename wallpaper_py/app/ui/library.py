@@ -254,7 +254,7 @@ class LibraryPage(QWidget):
             grid.open_requested.connect(self._open_image)
             grid.menu_requested.connect(self._open_menu)
         self.menu.chosen.connect(self._menu_chosen)
-        self.image_actions.failed.connect(self._menu_failed)
+        self.image_actions.failed.connect(self._action_failed)
         self.enlarged.closed.connect(self._close_image)
         self.folder_read.done.connect(self._folder_read)
         self.lists_read.done.connect(self._lists_read)
@@ -711,7 +711,11 @@ class LibraryPage(QWidget):
         else:
             self._say(None)
 
-    @Slot(str)
+    @Slot(object, str)
+    def _action_failed(self, origin: object, why: str) -> None:
+        del origin  # one page, one place to say it
+        self._menu_failed(why)
+
     def _menu_failed(self, why: str) -> None:
         """
         A menu's command or action didn't work: why, over the grid or the
