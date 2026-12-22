@@ -117,6 +117,21 @@ synthesised by `scripts/rotation_sound.py`. Decided against until missed:
 a sound per playlist, a choice of sound file, running any command on a
 change.
 
+Image menu, done: a right-click on a tile, or on the enlarged image (the
+menu key too, there), opens that image's menu (app/ui/image_menu.py):
+*Open* (a tile's), the two toggles, *Show on* each playlist, *Open in
+default app*, *Show in folder*, *Copy path*. The commands are the enlarged
+view's, by path: no protocol change. One image, so none of Selection's
+open questions. Painted (`PopupMenu`), sharing the drop-down's list.
+Decided: the toggles before the playlists, so they keep their places
+however many playlists there are; the same order on every tab; a gone
+file can still be taken off its list (else only by editing the file);
+*Show on* greyed for an image listed to remove (`pick` refuses it).
+Decided against until missed: deleting or trashing the file (the app
+never deletes images), icons in the menu, the menu key on the grid (no
+tile is current). Left: a menu on Home's row thumbnail (it is the
+playlist's current image, so its menu would be the row's).
+
 Sizes on disk of the render and thumbnail caches in About: never worked
 out on the main thread (walking a 20k-image thumbnail cache would stall
 it).

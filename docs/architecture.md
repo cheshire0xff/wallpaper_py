@@ -50,6 +50,8 @@ app/                          PySide6 (Qt only here); two processes
     library_stats.py  StatsTab: a playlist's numbers, Rescan, Reset cycle…
     enlarged.py  EnlargedView: one image over the page, read at full size,
                  zoom and pan (ImageCanvas), the info card, the toggles, Show on
+    image_menu.py  an image's right-click menu: its entries (image_menu),
+                 ImageActions (default app, show in folder, copy path)
     entries.py   Entry (a tile: path, order, keys worked out once), the
                  readers (folder, lists, history), sorting and filtering
     grid.py      ImageGrid: a QListView of fixed-size tiles over a list model
@@ -80,6 +82,8 @@ app/                          PySide6 (Qt only here); two processes
     header.py    PageHeader: a page's header band, its title and its controls
     controls.py  the controls painted in code: FieldCombo (drop-down and its
                  list), Segments, Switch, FilterChip, Button, Slider
+    popups.py    PopupList: a list in a popup of its own (the drop-down's);
+                 PopupMenu: a right-click's menu
     icons/       bundled Lucide SVGs (ISC licence alongside), package data
 commands.py                   runs a request on the service (one `match`, a case per
                               request model) -> a reply model (+ the change made);
@@ -115,16 +119,18 @@ core/                         pure Python, no Qt, no platform APIs
         │
 backends/                     one per platform, thin
   __init__.py    get_backend() / get_presence() / get_autostart(),
-                 play_sound(), and thread_scope(): per-thread setup (COM)
-                 for the backend's thread
+                 play_sound(), show_in_folder(), and thread_scope():
+                 per-thread setup (COM) for the backend's thread
   windows/       IDesktopWallpaper (COM) + EDID names via QueryDisplayConfig,
                  lock / idle via user32 (presence.py), Run key (autostart.py),
-                 the rotation sound via winsound (sound.py)
+                 the rotation sound via winsound (sound.py), a file shown in
+                 Explorer (files.py)
   xdg.py         XDG autostart entry (any Linux desktop)
   pipewire.py    the rotation sound via `pw-play`, else `paplay` (any Linux)
   kde/           plasmashell's scripting over D-Bus (evaluateScript), KScreen
                  outputs, EDID names from sysfs, lock via the ScreenSaver
-                 interface; through `kscreen-doctor` and `busctl` (tools.py)
+                 interface, a file shown in the file manager (FileManager1,
+                 files.py); through `kscreen-doctor` and `busctl` (tools.py)
 ```
 
 Rules:
@@ -248,6 +254,16 @@ blurry 16:9 crop: drawn while the image decodes, it flashes low-res and
 then jumps to the image's own shape. Most images decode in a few tens of
 ms anyway, so the image before stays a moment instead (`HOLD`, enlarged.py)
 and a slow file shows the panel.
+
+**A right-click acts on one image.** A tile's menu (image_menu.py) does
+what the enlarged view's bar does, for the image under the pointer,
+without opening it: the same commands, sent by path, so nothing new in
+the protocol. It works on one image, not a selection: the grid selects
+nothing (a click opens), and choosing several waits for Selection
+(docs/plan.md). The menu is painted (`PopupMenu`), as the drop-down's list
+is, since a `QMenu` is drawn by the style. Show in folder goes through the
+backends (a shell call on Windows, D-Bus on KDE) on a pool thread: the
+file manager may have to start first.
 
 **Previews are virtual monitors.** `MonitorsView` renders each monitor's
 image with the app's own renderer (`imaging.render`), for the monitor's

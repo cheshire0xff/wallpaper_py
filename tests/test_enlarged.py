@@ -2,7 +2,8 @@
 The Library's enlarged view, offscreen through a fake Client: the zoom and
 pan numbers, reading an image at full size (or why not), going through the
 images and back, the info card, the toggles and *Show on* (the commands
-they send), and the image before staying a moment while the next is read.
+they send), the image's menu, and the image before staying a moment while
+the next is read.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 from PySide6.QtCore import QPoint, QPointF, QSizeF, Qt
-from PySide6.QtGui import QImage, QWheelEvent
+from PySide6.QtGui import QContextMenuEvent, QImage, QWheelEvent
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -34,15 +35,25 @@ from wallpaper_py.app.ui.enlarged import (
 from wallpaper_py.app.ui.entries import Entry
 from wallpaper_py.app.ui.grid import Marks
 from wallpaper_py.app.ui.thumbnails import ImageInfo
+from wallpaper_py.core.service import Change
 from wallpaper_py.protocol import (
     ErrorReply,
     MarkRequest,
     MarkResult,
     PickRequest,
+    PickResult,
 )
 
 from .fake_client import FakeClient
 from .fakes import make_images
+from .test_image_menu import (
+    AFTER_THE_TOGGLES,
+    FakeDesktop,
+    choose,
+    enabled,
+    right_click,
+    texts,
+)
 from .test_settings import answer, requests
 
 PLAYLISTS = [("konachan-id", "konachan"), ("fantasy-id", "fantasy")]
@@ -60,13 +71,14 @@ def big_image(path: Path, size: tuple[int, int] = (1600, 900)) -> Path:
 class Views:
     """Makes shown views, and stops their threads after the test."""
 
-    def __init__(self, qtbot: QtBot, client: FakeClient) -> None:
+    def __init__(self, qtbot: QtBot, client: FakeClient, desktop: FakeDesktop) -> None:
         self._qtbot = qtbot
         self._client = client
+        self.actions = desktop.actions()  # the page's
         self.made: list[EnlargedView] = []
 
     def __call__(self) -> EnlargedView:
-        view = EnlargedView(self._client)
+        view = EnlargedView(self._client, self.actions)
         self._qtbot.addWidget(view)
         view.resize(1000, 700)
         view.show()
@@ -77,6 +89,7 @@ class Views:
     def close(self) -> None:
         for view in self.made:
             view.shutdown()
+        self.actions.close()
 
 
 @pytest.fixture(name="client")
@@ -84,9 +97,16 @@ def fixture_client() -> FakeClient:
     return FakeClient()
 
 
+@pytest.fixture(name="desktop")
+def fixture_desktop() -> FakeDesktop:
+    return FakeDesktop()
+
+
 @pytest.fixture(name="views")
-def fixture_views(qtbot: QtBot, client: FakeClient) -> Iterator[Views]:
-    views = Views(qtbot, client)
+def fixture_views(
+    qtbot: QtBot, client: FakeClient, desktop: FakeDesktop
+) -> Iterator[Views]:
+    views = Views(qtbot, client, desktop)
     yield views
     views.close()
 
@@ -415,6 +435,49 @@ def test_a_lists_line_that_is_no_full_path_is_not_sent(
     assert view.banner.text().startswith("Error: not a full path")
     view.show_button.click()
     assert not requests(client, MarkRequest) and not requests(client, PickRequest)
+
+
+def test_a_right_click_or_the_menu_key_opens_the_images_menu(
+    view: EnlargedView, client: FakeClient, images: list[Path]
+) -> None:
+    entries = entries_of(images)
+    view.set_playlists(PLAYLISTS)
+    view.open_entries(entries, 1, None)
+    view.set_marks(Marks(to_remove=frozenset({entries[1].key})))
+    right_click(view.canvas, QPoint(10, 10))
+    assert view.menu.isVisible()
+    toggles = ["Favourite", "Take off the to-remove list"]
+    assert texts(view.menu.entries()) == [*toggles, *AFTER_THE_TOGGLES]  # no Open
+    assert "Show on fantasy" not in enabled(view.menu.entries())  # `pick` refuses it
+    choose(view.menu, "Take off the to-remove list")
+    assert requests(client, MarkRequest)[-1][0] == MarkRequest(
+        command="unremove", image=images[1]
+    )
+    view.set_marks(Marks())
+    keyboard = QContextMenuEvent.Reason.Keyboard
+    right_click(view.canvas, view.canvas.rect().center(), keyboard)
+    choose(view.menu, "Show on fantasy")
+    assert requests(client, PickRequest)[-1][0] == PickRequest(
+        target="fantasy-id", image=images[1]
+    )
+    change = Change("fantasy-id", "fantasy", images[1], "picked", ("Main",))
+    answer(client, PickRequest, PickResult(playlist="fantasy", change=change))
+    assert view.banner.text() == "Shown on fantasy."
+    right_click(view.canvas, QPoint(10, 10))
+    choose(view.menu, "Copy path")
+    assert QApplication.clipboard().text() == str(images[1])
+
+
+def test_a_missing_images_menu_can_only_copy_its_path(
+    qtbot: QtBot, view: EnlargedView, tmp_path: Path
+) -> None:
+    gone = tmp_path / "gone.jpg"
+    view.set_playlists(PLAYLISTS)
+    view.open_entries(entries_of([gone]), 0, None)
+    view.set_marks(Marks())
+    read(qtbot, view)
+    right_click(view.canvas, view.canvas.rect().center())
+    assert enabled(view.menu.entries()) == ["Copy path"]
 
 
 def test_the_image_before_stays_a_moment_while_the_next_is_read(

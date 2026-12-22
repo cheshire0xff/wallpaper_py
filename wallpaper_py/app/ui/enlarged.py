@@ -31,7 +31,9 @@ remove, go by path (`fav` / `unfav`, `remove` / `unremove` with an
 `image`), and show the lists as the page last read them, never the click
 (as on Home). *Show on <playlist>* sends `pick`; with several playlists a
 drop-down chooses which (at first the page's). A command's error shows
-under the bar.
+under the bar. A right-click on the image (or the menu key) opens its menu
+(image_menu.py, without *Open*): its commands go as the bar's do, its other
+actions through the page's `ImageActions`.
 
 The images are the grid's when it was opened (a snapshot): one taken off
 the grid meanwhile (listed to remove, with *Hide removed* on) can still be
@@ -48,8 +50,19 @@ from functools import partial
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import (
+    QPoint,
+    QPointF,
+    QRectF,
+    QSize,
+    QSizeF,
+    Qt,
+    QTimer,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import (
+    QContextMenuEvent,
     QGuiApplication,
     QImage,
     QKeyEvent,
@@ -80,8 +93,10 @@ from .controls import Button
 from .entries import Entry
 from .grid import Marks, draw_name
 from .home import ElidedLabel
+from .image_menu import ImageAction, ImageActions, image_menu
 from .jobs import LatestRead
 from .library_stats import count
+from .popups import PopupMenu
 from .settings_form import combo, select
 from .thumbnails import ImageInfo, header_info
 
@@ -199,6 +214,7 @@ class ImageCanvas(QWidget):
     # pylint: disable=too-many-instance-attributes
 
     clicked = Signal()  # once, not a drag or a double-click: the card
+    menu_requested = Signal(QPoint)  # a right-click or the menu key: where (global)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -417,6 +433,13 @@ class ImageCanvas(QWidget):
         self.clicked.emit()
 
     @override
+    def contextMenuEvent(  # pylint: disable=invalid-name
+        self, event: QContextMenuEvent
+    ) -> None:
+        event.accept()  # the menu key's comes at the middle
+        self.menu_requested.emit(event.globalPos())
+
+    @override
     def resizeEvent(self, event: QResizeEvent) -> None:  # pylint: disable=invalid-name
         super().resizeEvent(event)
         old, shift = event.oldSize(), QPointF()  # the middle's move
@@ -549,15 +572,22 @@ class InfoCard(QWidget):
 
 
 class EnlargedView(QWidget):
-    """See the module docstring. `shutdown()` before the owner goes away."""
+    """
+    See the module docstring. `actions`: the page's, which shows why one
+    failed. `shutdown()` before the owner goes away.
+    """
 
     # pylint: disable=too-many-instance-attributes
 
     closed = Signal()  # back to the grid
 
-    def __init__(self, client: Client, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, client: Client, actions: ImageActions, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self._client = client
+        self._actions = actions
+        self._menu_entry: Entry | None = None  # the image the menu was opened on
         self._entries: list[Entry] = []
         self._row = 0
         self._marks: Marks | None = None  # None: the lists aren't read yet
@@ -581,6 +611,7 @@ class EnlargedView(QWidget):
         self.banner = theme.Banner(self)
         self.canvas = ImageCanvas(self)
         self.card = InfoCard(self)
+        self.menu = PopupMenu("Image", self)
         self.full_read = LatestRead(self)
         self._build()
 
@@ -591,6 +622,8 @@ class EnlargedView(QWidget):
         self.remove_button.clicked.connect(self._toggle_removal)
         self.show_button.clicked.connect(self._show_on)
         self.canvas.clicked.connect(self._toggle_card)
+        self.canvas.menu_requested.connect(self._open_menu)
+        self.menu.chosen.connect(self._menu_chosen)
         self.full_read.done.connect(self._full_read)
         self.set_playlists([])
 
@@ -833,6 +866,31 @@ class EnlargedView(QWidget):
         playlist_id, name = playlists[index]
         request = PickRequest(target=playlist_id, image=entry.path)
         self._send(request, entry, f"Shown on {name}.")
+
+    @Slot(QPoint)
+    def _open_menu(self, point: QPoint) -> None:
+        entry = self.current()
+        if entry is None:
+            return
+        self._menu_entry = entry
+        gone = self._full is not None and self._full.missing
+        playlists = self._playlists or []
+        menu = image_menu(entry, marks=self._marks, playlists=playlists, gone=gone)
+        self.menu.open_at(point, menu)
+
+    @Slot(object)
+    def _menu_chosen(self, item: object) -> None:
+        entry = self._menu_entry
+        if entry is None:
+            return
+        match item:
+            case MarkRequest():
+                self._send(item, entry, "")
+            case PickRequest():
+                name = dict(self._playlists or []).get(item.target or "")
+                self._send(item, entry, f"Shown on {name}." if name else "")
+            case ImageAction():
+                self._actions.do(item, entry.path)
 
     def _sendable(self, entry: Entry) -> bool:
         """
