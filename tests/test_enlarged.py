@@ -424,6 +424,19 @@ def test_show_on_picks_on_the_playlist_chosen(
     assert view.show_button.isHidden()
 
 
+def test_show_on_is_as_wide_as_the_longest_name(
+    view: EnlargedView, qtbot: QtBot
+) -> None:
+    """Also of playlists added or renamed once it was shown."""
+    view.set_playlists(PLAYLISTS)
+    box = view.show_combo
+    qtbot.waitUntil(lambda: box.width() == box.sizeHint().width())
+    before = box.width()
+    view.set_playlists([PLAYLISTS[0], ("fantasy-id", "mountains and lakes")])
+    qtbot.waitUntil(lambda: box.width() == box.sizeHint().width())
+    assert box.width() > before
+
+
 def test_a_lists_line_that_is_no_full_path_is_not_sent(
     view: EnlargedView, client: FakeClient
 ) -> None:

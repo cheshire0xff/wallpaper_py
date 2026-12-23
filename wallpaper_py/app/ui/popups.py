@@ -227,7 +227,8 @@ def paint_entry_text(
         text, Qt.TextElideMode.ElideRight, round(area.width())
     )
     flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-    painter.drawText(area, int(flags), elided)
+    # Not clipped: a last letter (an f) may reach a little past its width.
+    painter.drawText(area, int(flags) | int(Qt.TextFlag.TextDontClip), elided)
 
 
 @dataclass(frozen=True)
