@@ -339,9 +339,12 @@ class Overview(Message):
     playlists: tuple[PlaylistView, ...] = ()
     monitors: tuple[DesktopMonitor, ...] = ()  # every listed monitor
     paused: str | None = None  # why rotation is paused, if it is
-    error: str | None = None  # the service isn't running (e.g. a bad list file)
+    # Why there is nothing to show (the rest is empty): the service isn't
+    # running (e.g. a bad list file), or it is, but the monitors couldn't be
+    # listed since it started. If that fails later, the last overview stays.
+    error: str | None = None
     # favourites.txt and to-remove.txt as the settings name them; None
-    # while the service isn't running.
+    # while there is an `error`.
     favourites_file: Path | None = None
     to_remove_file: Path | None = None
 

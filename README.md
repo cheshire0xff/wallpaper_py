@@ -152,9 +152,11 @@ image, which opens on click, *Next*, *Previous*, a *Favourite* toggle,
 *manual*), then *Open wallpaper_py* (the window on Home), *Library*,
 *Settings…*, *Start at login* and *Quit*. Left-click
 opens the window on Home. The icon turns
-grey while rotation is paused and shows a red badge if the app has
-stopped (a favourites or to-remove file it can't read; it starts again
-once the file is fixed). Start at login uses the per-user Run key on Windows and
+grey while rotation is paused and shows a red badge while the app can't
+run: a favourites or to-remove file it can't read, or, when it starts,
+monitors it can't list (on KDE, `kscreen-doctor` missing). The menu and the
+window say why, and the app goes on by itself once that is fixed.
+Start at login uses the per-user Run key on Windows and
 `~/.config/autostart` on Linux; it starts `python -m wallpaper_py tray`
 from the current environment (`pythonw` on Windows, so no console window
 opens). The tray app logs
