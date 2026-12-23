@@ -16,6 +16,7 @@ made-up monitors (backends/virtual.py).
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import math
 import os
@@ -604,6 +605,10 @@ def main(
     presence_factory: PresenceFactory = get_presence,
     daemon_client: DaemonClient = send_to_daemon,
 ) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):  # None under pythonw
+        # A letter that a pipe's code page lacks is escaped, as Python does on
+        # stderr: it must not fail the command (why: docs/architecture.md).
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.backend == "virtual":
