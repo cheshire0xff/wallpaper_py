@@ -1,0 +1,6 @@
+{
+  "monitors": [
+    {"id": "wide", "name": "AW3225QF", "x": 0, "y": 0, "width": 3840, "height": 2160},
+    {"id": "tall", "name": "U2723QE", "x": 3840, "y": -200, "width": 1440, "height": 2560}
+  ]
+}

@@ -26,6 +26,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..core import paths
+
 if TYPE_CHECKING:
     from PySide6.QtCore import QCoreApplication
 
@@ -39,7 +41,10 @@ def _python_command() -> list[str]:
         windowless = python.with_name("pythonw.exe")
         if windowless.is_file():
             python = windowless
-    return [str(python), "-m", "wallpaper_py"]
+    # The environment says it too (paths.virtual_dir); here it tells our
+    # processes from the real app's in a task list.
+    virtual = [] if paths.virtual_dir() is None else ["--backend", "virtual"]
+    return [str(python), "-m", "wallpaper_py", *virtual]
 
 
 def autostart_command() -> list[str]:

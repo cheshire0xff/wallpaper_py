@@ -1,11 +1,12 @@
 # Desktop checks
 
-Tests never touch the real desktop: they use fakes, and the logic behind
-every step here is tested with them. These steps check only what a real
-desktop shows: the image really on the right monitor, monitors coming and
-going, the session and login, the tray, the window on real screens. About
-15 minutes. Run them on each platform before a release, after a change to
-a backend, and for the KDE backend (Phase 6) on Arch and on Kubuntu.
+Tests never touch the real desktop: they use fakes and virtual desktops,
+and the logic behind every step here is tested with them. These steps check
+only what a real desktop shows: the image really on the right monitor,
+monitors coming and going, the session and login, the tray, the window on
+real screens. About 15 minutes. Run them on each platform before a release,
+after a change to a backend, and for the KDE backend (Phase 6) on Arch and
+on Kubuntu.
 
 Keep the list short: a step only for something no test can see, and only
 if no step here shows it yet (extend that one instead). How a new feature
@@ -63,7 +64,7 @@ per-user log directory: `%LOCALAPPDATA%\wallpaper_py\Logs` on Windows).
    on where it was. Untick it: the entry is gone (Windows: the HKCU Run key;
    Linux: `~/.config/autostart`).
 
-## Tray, window and CLI
+## Tray and window
 
 10. **Tray.** The app icon in the tray (and the window's title bar and
     taskbar). Left click opens the window on Home, right click the menu:
@@ -76,18 +77,15 @@ per-user log directory: `%LOCALAPPDATA%\wallpaper_py\Logs` on Windows).
     library`: the same window comes to the front on that page, never a
     second one. Closing it ends the window process (Task Manager); tray *Quit*
     closes the window too.
-12. **CLI without the app.** Quit the app: `wallpaper --verbose next` runs
-    the command itself, the wallpaper changes, and no process is left
-    behind.
-13. **The look.** At 150 % display scale, dark mode: Home and Settings
+12. **The look.** At 150 % display scale, dark mode: Home and Settings
     follow the rules in [design/](design/README.md), and the previews
     and thumbnails are sharp. Switch the system to light mode with the
     window open: it follows. Tab reaches every control, with a visible
     focus outline.
-14. **The system's colour dialog.** A monitor on Fit, *Colour*, click the
+13. **The system's colour dialog.** A monitor on Fit, *Colour*, click the
     swatch: the system's colour dialog opens, and dragging in it moves the
     preview's bars live (on KDE, note here if they change only after OK).
-15. **The Library with 20k images.** A playlist on a folder of ~20k
+14. **The Library with 20k images.** A playlist on a folder of ~20k
     images, Library > All images: drag the fast-scroll bar from top to
     bottom and back, then scroll with the wheel. It stays smooth, tiles
     fill in within a moment of stopping, and the window process's memory

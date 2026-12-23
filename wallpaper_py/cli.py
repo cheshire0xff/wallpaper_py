@@ -9,12 +9,14 @@ here is made here. `run` and `tray` start the daemon, `ui` the windows (see
 wallpaper_py.app). The settings are edited in the window (`ui settings`).
 `reset-cycle` asks first (it can't be undone), unless `--yes`. The list
 commands (`fav`, `unfav`, `remove`, `unremove`) take the playlist's
-current image, or `--image PATH`.
+current image, or `--image PATH`. `--backend virtual` runs any command on
+made-up monitors (backends/virtual.py).
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import math
 import os
@@ -452,6 +454,12 @@ def build_parser() -> argparse.ArgumentParser:
             "raw reply (run, tray and ui always log)"
         ),
     )
+    parser.add_argument(
+        "--backend",
+        choices=("virtual",),
+        help="virtual: made-up monitors from a file, with settings of their own; "
+        "nothing on the real desktop changes (for development and tests)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     list_parser = sub.add_parser("list", help="list monitors")
@@ -597,8 +605,14 @@ def main(
     presence_factory: PresenceFactory = get_presence,
     daemon_client: DaemonClient = send_to_daemon,
 ) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):  # None under pythonw
+        # A letter that a pipe's code page lacks is escaped, as Python does on
+        # stderr: it must not fail the command (why: docs/architecture.md).
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.backend == "virtual":
+        paths.use_virtual_desktop()
     handler: Callable[[Context, argparse.Namespace], int] = args.handler
     if args.verbose and handler not in (cmd_daemon, cmd_ui):  # those set up their own
         # pylint: disable=import-outside-toplevel

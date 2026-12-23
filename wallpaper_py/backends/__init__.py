@@ -3,20 +3,28 @@ Pick the platform pieces for the current desktop environment: wallpaper
 backend, presence hook, autostart, the per-thread setup they need, window
 focus between our processes, playing a sound, and showing a file in the
 file manager.
+
+On a virtual desktop (virtual.py) the monitors and the presence are made up, the
+start-at-login entry is one that nothing reads, and a sound or a file to show
+in the file manager is only logged.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from wallpaper_py.core import paths
 from wallpaper_py.core.autostart import Autostart
 from wallpaper_py.core.backend import Backend
 from wallpaper_py.core.model import UnsupportedPlatformError, WallpaperError
 from wallpaper_py.core.presence import NoPresence, Presence
+
+log = logging.getLogger(__name__)
 
 
 @contextmanager
@@ -37,6 +45,13 @@ def thread_scope() -> Iterator[None]:
 
 
 def get_backend() -> Backend:
+    virtual = paths.virtual_dir()
+    if virtual is not None:
+        # pylint: disable=import-outside-toplevel
+        from .virtual import VirtualDesktop, read_desktop
+
+        read_desktop(virtual)  # no monitors yet: the app says so until it has some
+        return VirtualDesktop(virtual)
     if sys.platform == "win32":
         # pylint: disable=import-outside-toplevel
         from .windows.backend import WindowsBackend
@@ -61,6 +76,12 @@ def _kde() -> bool:
 
 def get_presence() -> Presence:
     """Session lock / idle detection; never fails, may know nothing."""
+    virtual = paths.virtual_dir()
+    if virtual is not None:
+        # pylint: disable=import-outside-toplevel
+        from .virtual import VirtualDesktop
+
+        return VirtualDesktop(virtual)
     if sys.platform == "win32":
         # pylint: disable=import-outside-toplevel
         from .windows.presence import WindowsPresence
@@ -107,6 +128,9 @@ def play_sound(path: Path) -> None:
     Raises:
         WallpaperError: the platform can't play it (e.g. no player installed).
     """
+    if paths.virtual_dir() is not None:
+        log.info("Virtual desktop: %s not played", path.name)
+        return
     if sys.platform == "win32":
         # pylint: disable=import-outside-toplevel
         from .windows.sound import play_sound as play
@@ -128,6 +152,9 @@ def show_in_folder(path: Path) -> None:
         WallpaperError: the file manager can't be reached, or refused (the
             file isn't there, say).
     """
+    if paths.virtual_dir() is not None:
+        log.info("Virtual desktop: %s not shown in its folder", path)
+        return
     if sys.platform == "win32":
         # pylint: disable=import-outside-toplevel
         from .windows.files import show_in_folder as show
@@ -140,7 +167,8 @@ def show_in_folder(path: Path) -> None:
 
 
 def get_autostart() -> Autostart:
-    if sys.platform == "win32":
+    virtual = paths.virtual_dir()
+    if sys.platform == "win32" and virtual is None:
         # pylint: disable=import-outside-toplevel
         from .windows.autostart import RunKeyAutostart
 
@@ -148,4 +176,4 @@ def get_autostart() -> Autostart:
     # pylint: disable=import-outside-toplevel
     from .xdg import XdgAutostart
 
-    return XdgAutostart()
+    return XdgAutostart(None if virtual is None else virtual / "autostart")

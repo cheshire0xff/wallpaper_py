@@ -27,16 +27,27 @@ uv run python scripts/check.py               # black --check, mypy, pylint, pyte
 uv run python scripts/check.py black         # format
 uv run python scripts/protocol_schema.py     # after changing protocol.py
 uv run python scripts/screenshots.py         # the README's, after changing the window's look
+uv run python scripts/render_pages.py        # every page, to look at: build/pages/*.png
+uv run wallpaper --backend virtual tray      # the app on made-up monitors (backends/virtual.py)
 ```
+
+Try a change in the whole app on a virtual desktop (the last line), never on
+the user's: their app may be running.
 
 CI runs the checks on Windows and Ubuntu; keep both green. Tests marked
 `windows` read the real desktop; tests never change it, and the daemon is never
-started for real from a test (fakes in `tests/fakes.py`). What only a real
-desktop shows is in [docs/desktop-checks.md](docs/desktop-checks.md), a
-short list the user runs before a release and on a new platform. Don't
-grow it: add a step only for something no test can see and no step there
-shows yet (else extend that step). For a new feature, end the session's
-report with a few steps to try once instead.
+started for real from a test (fakes in `tests/fakes.py`), with one exception:
+the end-to-end tests (`tests/test_end_to_end.py`) start the real daemon, window
+and CLI on a virtual desktop, only through `VirtualApp`, which ends them and
+fails if anything is left. They are slow, and only for what the processes do
+together; the rest stays with fakes.
+
+What only a real desktop shows is in
+[docs/desktop-checks.md](docs/desktop-checks.md), a short list the user runs
+before a release and on a new platform. Don't grow it: add a step only for
+something no test can see and no step there shows yet (else extend that
+step). For a new feature, end the session's report with a few steps to try
+once instead.
 
 ## Layering
 
@@ -113,9 +124,10 @@ their one place).
 3. **Don't name a method like an inherited Qt method** (`update`, `show`
    on a widget, ...): PySide then connects it as a plain callable without
    thread affinity (PYSIDE-2990). Overriding `...Event` handlers is fine,
-   and so are an item model's `rowCount` / `data` and a delegate's
-   `paint` / `sizeHint` (what they exist for); background work goes
-   through `Jobs` (app/ui/jobs.py), never a `QThread.run` override.
+   and so are an item model's `rowCount` / `data`, a delegate's `paint` /
+   `sizeHint` and a widget's `sizeHint` / `minimumSizeHint` (what they
+   exist for); background work goes through `Jobs` (app/ui/jobs.py),
+   never a `QThread.run` override.
 4. **Load pydantic before Qt.** `app/__init__.py` imports `protocol.py`
    first; PySide6's import hook breaks pydantic if it was only partly
    loaded before Qt.

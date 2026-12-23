@@ -21,7 +21,7 @@ from wallpaper_py import cli as cli_module
 from wallpaper_py.app import runtime as daemon_runtime
 from wallpaper_py.app.instance import InstanceLock
 from wallpaper_py.app.ipc import CommandServer
-from wallpaper_py.app.processes import autostart_command
+from wallpaper_py.app.processes import autostart_command, ui_command
 from wallpaper_py.app.runtime import DaemonOptions, Platform, run_daemon
 from wallpaper_py.app.ui import process as ui_process
 from wallpaper_py.core import paths
@@ -156,7 +156,14 @@ def test_socket_failure_stops_the_daemon(
     assert not daemon_running()
 
 
-def test_autostart_command_starts_the_tray_without_a_console() -> None:
+def test_autostart_command_starts_the_tray_without_a_console(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A virtual desktop's processes can be told from the real app's.
+    virtual = ["-m", "wallpaper_py", "--backend", "virtual"]
+    assert autostart_command()[1:] == [*virtual, "tray"]
+    assert ui_command("library")[1:] == [*virtual, "ui", "library"]
+    monkeypatch.delenv(paths.VIRTUAL_VARIABLE)
     command = autostart_command()
     assert command[1:] == ["-m", "wallpaper_py", "tray"]
     python = Path(sys.executable)

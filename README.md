@@ -140,15 +140,23 @@ starts it): the commands never start it. `list` and `set` work without the
 app. `--verbose` (before the command: `wallpaper --verbose next`) logs the
 daemon the command asked and the raw reply.
 
+In a pipe or a file on Windows (`wallpaper list > monitors.txt`), a letter
+that the system's code page lacks is written as its number: `\u8349` for 草.
+To get every letter, set the environment variable `PYTHONIOENCODING=utf-8`:
+the output is then UTF-8. PowerShell reads it in the console's code page, so
+there also run `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
+
 The tray menu has a section per playlist (its monitors by name, the current
 image, which opens on click, *Next*, *Previous*, a *Favourite* toggle,
 *Remove*, and a *Hold* toggle unless it is manual; the header says *held* or
 *manual*), then *Open wallpaper_py* (the window on Home), *Library*,
 *Settings…*, *Start at login* and *Quit*. Left-click
 opens the window on Home. The icon turns
-grey while rotation is paused and shows a red badge if the app has
-stopped (a favourites or to-remove file it can't read; it starts again
-once the file is fixed). Start at login uses the per-user Run key on Windows and
+grey while rotation is paused and shows a red badge while the app can't
+run: a favourites or to-remove file it can't read, or, when it starts,
+monitors it can't list (on KDE, `kscreen-doctor` missing). The menu and the
+window say why, and the app goes on by itself once that is fixed.
+Start at login uses the per-user Run key on Windows and
 `~/.config/autostart` on Linux; it starts `python -m wallpaper_py tray`
 from the current environment (`pythonw` on Windows, so no console window
 opens). The tray app logs
@@ -215,10 +223,19 @@ python scripts/check.py black      # format
 ```
 
 CI runs the same on Windows and Ubuntu. Tests marked `windows` or `kde` read
-the real desktop (never change it) and are skipped elsewhere. Qt tests run offscreen
-(`tests/conftest.py`) with per-test data directories, so they never show an
-icon or reach a running app. What only a real desktop can show is checked
-by hand: [docs/desktop-checks.md](docs/desktop-checks.md).
+the real desktop (never change it) and are skipped elsewhere. The others run
+offscreen, each on a virtual desktop of its own (`tests/conftest.py`), so they
+never show an icon or reach a running app. What only a real desktop can show is
+checked by hand: [docs/desktop-checks.md](docs/desktop-checks.md).
+
+To try the app without touching your wallpapers, run it on a virtual desktop:
+`wallpaper --backend virtual tray`, and any other command the same way. Its
+monitors are made up, in a file (the app tells you where, and what to write);
+its settings, history and lists are its own, so your real app can keep running.
+
+`scripts/render_pages.py` draws every page of the window, in dark and in light,
+at 100 % and 150 %, into `build/pages/`. CI keeps them with each run, from
+Windows and from Linux: the artifacts `pages-…` on the run's page.
 
 `spikes/` holds throwaway experiments (monitor behaviour when switched off,
 the 20k-image grid prototype); see [spikes/README.md](spikes/README.md).
