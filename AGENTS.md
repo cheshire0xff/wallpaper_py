@@ -27,7 +27,11 @@ uv run python scripts/check.py               # black --check, mypy, pylint, pyte
 uv run python scripts/check.py black         # format
 uv run python scripts/protocol_schema.py     # after changing protocol.py
 uv run python scripts/screenshots.py         # the README's, after changing the window's look
+uv run wallpaper --backend virtual tray      # the app on made-up monitors (backends/virtual.py)
 ```
+
+Try a change in the whole app on a virtual desktop (the last line), never on
+the user's: their app may be running.
 
 CI runs the checks on Windows and Ubuntu; keep both green. Tests marked
 `windows` read the real desktop; tests never change it, and the daemon is never

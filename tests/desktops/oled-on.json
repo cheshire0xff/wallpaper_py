@@ -1,0 +1,7 @@
+{
+  "monitors": [
+    {"id": "oled", "name": "AW3225QF", "x": 0, "y": 0, "width": 3840, "height": 2160},
+    {"id": "fullhd", "name": "PLX2783H", "x": -1920, "y": 540, "width": 1920, "height": 1080},
+    {"id": "strip", "name": "ZeroMOD", "x": 3840, "y": 840, "width": 1920, "height": 480}
+  ]
+}

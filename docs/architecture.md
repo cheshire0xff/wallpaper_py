@@ -13,6 +13,7 @@ only Qt's `QApplication` and the `app/` package.
 | **service thread** | the daemon's thread that runs `PlaylistService` |
 | **`ServiceThread`** | the main thread's handle on the service thread |
 | **`PlaylistService`** | the core object; "`PlaylistService` is stopped" while the daemon keeps answering |
+| **virtual desktop** | made-up monitors to run on instead of the real ones (`--backend virtual`), not one of Windows' own virtual desktops (Task View) |
 
 ## Layers
 
@@ -122,6 +123,8 @@ backends/                     one per platform, thin
   __init__.py    get_backend() / get_presence() / get_autostart(),
                  play_sound(), show_in_folder(), and thread_scope():
                  per-thread setup (COM) for the backend's thread
+  virtual.py     a virtual desktop: made-up monitors from a file, the
+                 wallpapers set on them recorded (`--backend virtual`)
   windows/       IDesktopWallpaper (COM) + EDID names via QueryDisplayConfig,
                  lock / idle via user32 (presence.py), Run key (autostart.py),
                  the rotation sound via winsound (sound.py), a file shown in
@@ -139,7 +142,8 @@ Rules:
 - **Dependencies point down.** `core` never imports `backends`, Qt or a
   platform API. Code that needs a backend receives it as a parameter (the CLI
   gets a `backend_factory`), so everything above the backend is tested with
-  `tests/fakes.py`.
+  `tests/fakes.py`; what the processes do together, on a virtual desktop
+  (below).
 - **Platform modules are guarded** with `assert sys.platform == "win32"`, so
   mypy skips them on other platforms and importing them elsewhere fails fast.
 - Qt is used only in `app/` (and by the CLI's socket client, `app/ipc.py`).
@@ -206,6 +210,19 @@ playlist command fails with `NOT_RUNNING` ("`wallpaper tray` starts it") and
 exits non-zero: it never runs a command itself, so only the daemon rotates and
 the instance lock (instance.py) has one kind of holder. Monitor commands
 (`list`, `set`) need no daemon (cli.py).
+
+**A virtual desktop, to run all of it.** `--backend virtual`
+(backends/virtual.py) is part of the app, not of the tests: so the real
+daemon, window and CLI run on it, in the end-to-end tests and by hand, on
+monitors nobody here has. One environment variable
+(`WALLPAPER_PY_VIRTUAL`) names its folder, because our processes start each
+other, and each inherits it; the option only sets it, and tells their
+command lines from the real app's. The data folder is in that one, and the
+lock and the socket's name follow from it, so it never meets the real app.
+The monitors are read from the file at every call: a monitor is switched
+off by editing it, and the daemon notices as it does for a real one. Every
+test has a virtual desktop of its own, so that no process a test starts,
+even by mistake, can reach the real desktop or app.
 
 **Errors stop only what they must.** A `WallpaperError` fails one
 operation and the rest goes on; a `ConfigError` (a list file that can't be

@@ -1,7 +1,8 @@
 """
 Shared test setup: Qt runs offscreen (CI has no desktop, and tests never
-show a tray icon), and every test gets its own data / cache / log
-directories, so no test can reach a real running app or real state.
+show a tray icon), and every test, with every process it starts, runs on a
+virtual desktop of its own (backends/virtual.py): no test can reach a real
+running app, real state or, through `backends`, the real desktop.
 """
 
 import os
@@ -25,8 +26,8 @@ def qt_application(qapp: QApplication) -> QApplication:
 
 
 @pytest.fixture(autouse=True)
-def isolated_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    home = tmp_path / "user"
-    monkeypatch.setattr(paths, "data_dir", lambda: home / "data")
-    monkeypatch.setattr(paths, "cache_dir", lambda: home / "cache")
-    monkeypatch.setattr(paths, "log_file", lambda: home / "logs" / "wallpaper.log")
+def virtual_desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Its folder (without monitors: the test writes them, if it needs any)."""
+    folder = tmp_path / "user"
+    monkeypatch.setenv(paths.VIRTUAL_VARIABLE, str(folder))
+    return folder

@@ -215,10 +215,15 @@ python scripts/check.py black      # format
 ```
 
 CI runs the same on Windows and Ubuntu. Tests marked `windows` or `kde` read
-the real desktop (never change it) and are skipped elsewhere. Qt tests run offscreen
-(`tests/conftest.py`) with per-test data directories, so they never show an
-icon or reach a running app. What only a real desktop can show is checked
-by hand: [docs/desktop-checks.md](docs/desktop-checks.md).
+the real desktop (never change it) and are skipped elsewhere. The others run
+offscreen, each on a virtual desktop of its own (`tests/conftest.py`), so they
+never show an icon or reach a running app. What only a real desktop can show is
+checked by hand: [docs/desktop-checks.md](docs/desktop-checks.md).
+
+To try the app without touching your wallpapers, run it on a virtual desktop:
+`wallpaper --backend virtual tray`, and any other command the same way. Its
+monitors are made up, in a file (the app tells you where, and what to write);
+its settings, history and lists are its own, so your real app can keep running.
 
 `spikes/` holds throwaway experiments (monitor behaviour when switched off,
 the 20k-image grid prototype); see [spikes/README.md](spikes/README.md).
