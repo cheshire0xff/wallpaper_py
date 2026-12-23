@@ -212,6 +212,11 @@ operation and the rest goes on; a `ConfigError` (a list file that can't be
 used) stops `PlaylistService`, wherever it comes from (`ServiceWorker._failed`),
 and every tick tries to open it again, so it runs once the file is fixed.
 Settings that fail the checks are never stored, so they can't stop it.
+While the monitors can't be listed, the last overview stays on show, as
+the error may pass (Explorer or plasmashell restarting); with none to
+keep, from the start (KDE without `kscreen-doctor`), the overview shows
+the error: otherwise only the log and the CLI would say why nothing
+happens.
 
 **The tray and the windows are clients like the CLI.** They see only
 `Client` (client.py), never `PlaylistService`: the same commands, replies
