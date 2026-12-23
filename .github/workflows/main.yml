@@ -27,12 +27,14 @@ jobs:
 
       # PySide6's QtGui / QtWidgets load these even offscreen; the Ubuntu
       # runner doesn't ship them (libdbus: QtDBus, for the KDE backend).
+      # The font is for the text on the rendered pages.
       - name: Qt system libraries
         if: runner.os == 'Linux'
         run: >-
           sudo apt-get update &&
           sudo apt-get install -y --no-install-recommends
           libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          fonts-dejavu-core
 
       - name: Install
         run: uv sync --locked
@@ -43,3 +45,14 @@ jobs:
       - name: CLI smoke test
         if: runner.os == 'Windows'
         run: uv run wallpaper list --all
+
+      # To look at (docs/plan.md, Phase 7); nothing compares them.
+      - name: Render the window's pages
+        run: uv run python scripts/render_pages.py
+
+      - name: Keep the pages
+        uses: actions/upload-artifact@v7
+        with:
+          name: pages-${{ matrix.os }}
+          path: build/pages/
+          if-no-files-found: error

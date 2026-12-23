@@ -27,6 +27,7 @@ uv run python scripts/check.py               # black --check, mypy, pylint, pyte
 uv run python scripts/check.py black         # format
 uv run python scripts/protocol_schema.py     # after changing protocol.py
 uv run python scripts/screenshots.py         # the README's, after changing the window's look
+uv run python scripts/render_pages.py        # every page, to look at: build/pages/*.png
 uv run wallpaper --backend virtual tray      # the app on made-up monitors (backends/virtual.py)
 ```
 

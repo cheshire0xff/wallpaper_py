@@ -225,5 +225,9 @@ To try the app without touching your wallpapers, run it on a virtual desktop:
 monitors are made up, in a file (the app tells you where, and what to write);
 its settings, history and lists are its own, so your real app can keep running.
 
+`scripts/render_pages.py` draws every page of the window, in dark and in light,
+at 100 % and 150 %, into `build/pages/`. CI keeps them with each run, from
+Windows and from Linux: the artifacts `pages-…` on the run's page.
+
 `spikes/` holds throwaway experiments (monitor behaviour when switched off,
 the 20k-image grid prototype); see [spikes/README.md](spikes/README.md).
