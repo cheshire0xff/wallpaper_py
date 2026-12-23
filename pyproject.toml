@@ -52,6 +52,8 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A full run renders ~850 MB of wallpapers: keep only a failed test's files.
+tmp_path_retention_policy = "failed"
 markers = [
     "windows: needs the real Windows desktop (IDesktopWallpaper)",
     "kde: reads the real KDE Plasma desktop (skipped elsewhere)",
