@@ -1,4 +1,7 @@
 import logging
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,7 +31,10 @@ from wallpaper_py.protocol import (
 )
 
 
+from .clients import NO_WINDOW
 from .fakes import FakeBackend, FakePresence, make_monitor, write_settings
+
+ROOT = Path(__file__).parents[1]
 
 
 @pytest.fixture(name="backend")
@@ -414,6 +420,54 @@ def test_commands_go_to_the_daemon_client(capsys: pytest.CaptureFixture[str]) ->
     assert sent == [StatusRequest()]
 
 
+# argv: the CLI's arguments. The monitor and the playlist share a name.
+PIPED = """
+import sys
+from pathlib import Path
+from tests.fakes import FakeBackend, make_monitor
+from wallpaper_py import cli
+from wallpaper_py.core.service import Change
+from wallpaper_py.protocol import NextResult
+name = "łąki 草原"
+change = Change("id", name, Path("a.jpg"), "next", (name,), ())
+sys.exit(
+    cli.main(
+        sys.argv[1:],
+        backend_factory=lambda: FakeBackend([make_monitor(name)]),
+        daemon_client=lambda request: NextResult(playlist=name, change=change),
+    )
+)
+"""
+
+
+@pytest.mark.parametrize(
+    ("command", "text"),
+    [
+        ("list", cli.format_monitors([make_monitor("łąki 草原")])),
+        ("next", "łąki 草原: a.jpg on łąki 草原"),
+    ],
+    ids=["list", "next"],
+)
+def test_piped_letters_that_the_code_page_lacks(command: str, text: str) -> None:
+    """
+    As on a Polish Windows, whose code page has ł and ą, but not 草原. By the
+    time `next` prints, it has changed the wallpaper: it must not fail then.
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", PIPED, command],
+        cwd=ROOT,
+        # What Python gives a pipe there ("cp1250" alone means cp1250:strict).
+        env={**os.environ, "PYTHONIOENCODING": "cp1250:surrogateescape"},
+        capture_output=True,
+        encoding="cp1250",
+        timeout=30,
+        creationflags=NO_WINDOW,
+        check=False,
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == text.replace("草原", r"\u8349\u539f") + "\n"
+
+
 def test_ui_opens_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
     # pylint: disable=import-outside-toplevel
     from wallpaper_py.app import processes
@@ -455,6 +509,12 @@ class FakeDaemon:
             lists = ListStats(file=Path("/data/list.txt"), listed=3, available=2)
             return StatsResult(playlists=(stats,), favourites=lists, to_remove=lists)
         return ResetCycleResult(playlist="konachan", unseen=20_383)
+
+
+def test_without_a_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`pythonw` has none, and starts the tray at login."""
+    monkeypatch.setattr(sys, "stdout", None)
+    assert cli.main(["stats"], daemon_client=FakeDaemon()) == 0
 
 
 def test_stats_text(capsys: pytest.CaptureFixture[str]) -> None:

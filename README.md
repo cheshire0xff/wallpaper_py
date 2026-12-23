@@ -140,6 +140,11 @@ starts it): the commands never start it. `list` and `set` work without the
 app. `--verbose` (before the command: `wallpaper --verbose next`) logs the
 daemon the command asked and the raw reply.
 
+In a pipe or a file on Windows (`wallpaper list > monitors.txt`), a letter
+that the system's code page lacks is written as its number: `\u8349` for 草.
+With the environment variable `PYTHONIOENCODING=utf-8` every letter is
+written, in UTF-8.
+
 The tray menu has a section per playlist (its monitors by name, the current
 image, which opens on click, *Next*, *Previous*, a *Favourite* toggle,
 *Remove*, and a *Hold* toggle unless it is manual; the header says *held* or

@@ -201,6 +201,16 @@ costs at most one tick.
 CLI makes its text from it, the tray and the windows show the same
 models, so a command is written once for all of them.
 
+**The CLI escapes what a code page lacks.** On Windows, Python before 3.15
+writes to a pipe or a file in the system's code page. A name with a letter
+that the page lacks (草原 in 1250) would end the command in a traceback,
+`next` after it had changed the wallpaper. So `cli.main` has such a letter
+written as `\u8349`, as Python does on stderr. Not UTF-8 instead: a
+program such as `findstr` goes by that code page too, so `findstr łąki`
+would no longer find a name that the page can write. Not `?`: two names
+could look the same, and in a path it is a wildcard, so a script could
+delete other images.
+
 **The CLI is a plain client and never starts the daemon.** Without one, a
 playlist command fails with `NOT_RUNNING` ("`wallpaper tray` starts it") and
 exits non-zero: it never runs a command itself, so only the daemon rotates and
