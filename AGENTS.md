@@ -35,12 +35,18 @@ the user's: their app may be running.
 
 CI runs the checks on Windows and Ubuntu; keep both green. Tests marked
 `windows` read the real desktop; tests never change it, and the daemon is never
-started for real from a test (fakes in `tests/fakes.py`). What only a real
-desktop shows is in [docs/desktop-checks.md](docs/desktop-checks.md), a
-short list the user runs before a release and on a new platform. Don't
-grow it: add a step only for something no test can see and no step there
-shows yet (else extend that step). For a new feature, end the session's
-report with a few steps to try once instead.
+started for real from a test (fakes in `tests/fakes.py`), with one exception:
+the end-to-end tests (`tests/test_end_to_end.py`) start the real daemon, window
+and CLI on a virtual desktop, only through `VirtualApp`, which ends them and
+fails if anything is left. They are slow, and only for what the processes do
+together; the rest stays with fakes.
+
+What only a real desktop shows is in
+[docs/desktop-checks.md](docs/desktop-checks.md), a short list the user runs
+before a release and on a new platform. Don't grow it: add a step only for
+something no test can see and no step there shows yet (else extend that
+step). For a new feature, end the session's report with a few steps to try
+once instead.
 
 ## Layering
 

@@ -1,11 +1,12 @@
 # Desktop checks
 
-Tests never touch the real desktop: they use fakes, and the logic behind
-every step here is tested with them. These steps check only what a real
-desktop shows: the image really on the right monitor, monitors coming and
-going, the session and login, the tray, the window on real screens. About
-15 minutes. Run them on each platform before a release, after a change to
-a backend, and for the KDE backend (Phase 6) on Arch and on Kubuntu.
+Tests never touch the real desktop: they use fakes and virtual desktops,
+and the logic behind every step here is tested with them. These steps check
+only what a real desktop shows: the image really on the right monitor,
+monitors coming and going, the session and login, the tray, the window on
+real screens. About 15 minutes. Run them on each platform before a release,
+after a change to a backend, and for the KDE backend (Phase 6) on Arch and
+on Kubuntu.
 
 Keep the list short: a step only for something no test can see, and only
 if no step here shows it yet (extend that one instead). How a new feature
