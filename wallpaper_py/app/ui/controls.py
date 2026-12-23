@@ -29,10 +29,12 @@ is drawn at any device pixel ratio (QPainter in logical pixels).
 
 from __future__ import annotations
 
+import math
 from typing import override
 
 from PySide6.QtCore import (
     QEvent,
+    QMargins,
     QPoint,
     QPointF,
     QRect,
@@ -47,6 +49,7 @@ from PySide6.QtGui import (
     QFocusEvent,
     QFont,
     QFontMetrics,
+    QFontMetricsF,
     QHideEvent,
     QKeyEvent,
     QMouseEvent,
@@ -68,8 +71,9 @@ from PySide6.QtWidgets import (
 from . import theme
 from .popups import ENTRY_PADDING, POPUP_PADDING, PopupList, paint_entry_text
 
-ARROW = (10.0, 6.0)  # the drop-down's ▾: width, height
+ARROW = (10, 6)  # the drop-down's ▾: width, height
 ARROW_RIGHT = 12  # px from the box's right edge
+ARROW_GAP = 8  # px from the drop-down's text, at least
 SEGMENT_GAP = 6
 SEGMENT_PADDING = 12
 SEGMENT_ICON = 16
@@ -84,6 +88,14 @@ TRACK = 4  # the slider's track: its thickness
 
 def _bold(font: QFont) -> QFont:
     return theme.scaled_font(font, 1.0, bold=True)
+
+
+def _text_width(text: str, font: QFont) -> int:
+    """
+    The px `text` needs to show whole, rounded up: `horizontalAdvance` of
+    QFontMetrics rounds to the nearest, and in any less it is cut with "…".
+    """
+    return math.ceil(QFontMetricsF(font).horizontalAdvance(text))
 
 
 def _arrow(rect: QRectF, up: bool) -> QPolygonF:
@@ -166,6 +178,26 @@ class FieldCombo(QComboBox):
         self._open = False
         self.update()
 
+    def _beside_text(self) -> QMargins:
+        """The room beside its text: before it, a field's; after it, the ▾'s."""
+        arrow = ARROW_GAP + ARROW[0] + ARROW_RIGHT
+        return QMargins(theme.field_text_x(self), 0, arrow, 0)
+
+    @override
+    def sizeHint(self) -> QSize:  # pylint: disable=invalid-name
+        """
+        As wide as its longest entry needs, as `paintEvent` paints it: the
+        style's hint is for the style's own arrow, in most styles narrower.
+        """
+        font = self.font()
+        widths = (_text_width(self.itemText(i), font) for i in range(self.count()))
+        text = QSize(max(widths, default=0), theme.FIELD_HEIGHT)
+        return text.grownBy(self._beside_text())
+
+    @override
+    def minimumSizeHint(self) -> QSize:  # pylint: disable=invalid-name
+        return self.sizeHint()  # as Qt's own: a layout doesn't cut its entries
+
     @override
     def mousePressEvent(
         self, event: QMouseEvent
@@ -211,19 +243,19 @@ class FieldCombo(QComboBox):
             ink = tones.disabled
         else:
             ink = tones.text if lit else tones.muted
-        arrow = self._paint_arrow(painter, ink)
-        left = theme.field_text_x(self)
-        area = QRect(left, 0, max(round(arrow.left()) - 8 - left, 0), self.height())
+        self._paint_arrow(painter, ink)
+        area = self.rect().marginsRemoved(self._beside_text())
         painter.setPen(tones.text if enabled else tones.disabled)
         text = self.fontMetrics().elidedText(
             self.currentText(), Qt.TextElideMode.ElideRight, area.width()
         )
         flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        painter.drawText(area, int(flags), text)
+        # Not clipped: a last letter (an f) may reach a little past its width.
+        painter.drawText(area, int(flags) | int(Qt.TextFlag.TextDontClip), text)
         painter.end()
 
-    def _paint_arrow(self, painter: QPainter, colour: QColor) -> QRectF:
-        """The ▾ at the right (▴ while open); returns where it is."""
+    def _paint_arrow(self, painter: QPainter, colour: QColor) -> None:
+        """The ▾ at the right (▴ while open)."""
         width, height = ARROW
         arrow = QRectF(
             self.width() - ARROW_RIGHT - width,
@@ -234,7 +266,6 @@ class FieldCombo(QComboBox):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(colour)
         painter.drawPolygon(_arrow(arrow, up=self._open))
-        return arrow
 
 
 class _EntryList(PopupList):
@@ -252,8 +283,8 @@ class _EntryList(PopupList):
         combo = self._combo
         rows = combo.count()
         height = self.list_height()
-        metrics = QFontMetrics(_bold(combo.font()))
-        widest = max(metrics.horizontalAdvance(combo.itemText(i)) for i in range(rows))
+        bold = _bold(combo.font())  # the current entry's
+        widest = max(_text_width(combo.itemText(i), bold) for i in range(rows))
         width = max(combo.width(), widest + 2 * (POPUP_PADDING + ENTRY_PADDING))
         place = combo.mapToGlobal(QPoint(0, combo.height() + POPUP_PADDING))
         screen = combo.screen().availableGeometry()

@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -25,7 +25,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QStyleFactory, QWidget
 from pytestqt.qtbot import QtBot
 
 from wallpaper_py.app.ui import theme
@@ -41,7 +41,13 @@ from wallpaper_py.app.ui.controls import (
     knob_off,
     switch_on,
 )
-from wallpaper_py.app.ui.popups import MENU_WIDTH, POPUP_PADDING, MenuEntry, PopupMenu
+from wallpaper_py.app.ui.popups import (
+    ENTRY_PADDING,
+    MENU_WIDTH,
+    POPUP_PADDING,
+    MenuEntry,
+    PopupMenu,
+)
 
 from .test_theme import DARK, LIGHT
 
@@ -183,6 +189,49 @@ def combo_with(*texts: str) -> FieldCombo:
     return combo
 
 
+def with_uneven_widths(widget: QWidget) -> None:
+    """Texts a fraction of a px wide, as in most fonts; offscreen has whole px."""
+    font = QFont(widget.font())
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.05)
+    widget.setFont(font)
+
+
+def cuts_its_text(widget: QWidget, beside: int) -> bool:
+    """
+    Whether it has too little room for a text: with more, it paints another
+    one, left of the last `beside` px (what stays at its right edge).
+    """
+    size = widget.size()
+    text = QRect(0, 0, size.width() - beside, size.height())
+    now = shot(widget).copy(text)
+    widget.resize(size.width() + 100, size.height())
+    whole = shot(widget).copy(text)
+    widget.resize(size)
+    return now != whole
+
+
+@pytest.mark.parametrize("style_name", QStyleFactory.keys())
+def test_drop_down_is_as_wide_as_its_longest_entry_in_any_style(
+    qtbot: QtBot, style_name: str
+) -> None:
+    # An f may reach past its own width (offscreen has real fonts on Linux).
+    combo = combo_with("Oceans", "Windsurf", "Sea")
+    qtbot.addWidget(combo)
+    style = QStyleFactory.create(style_name)
+    combo.setStyle(style)
+    with_uneven_widths(combo)
+    arrow = 10 + 12  # the ▾ and the room after it
+    combo.resize(combo.sizeHint())
+    for index in range(combo.count()):
+        combo.setCurrentIndex(index)
+        assert not cuts_its_text(combo, arrow), combo.currentText()
+    assert combo.minimumSizeHint() == combo.sizeHint()  # nor cut by a tight layout
+    # No wider than that: a px less cuts the longest.
+    combo.setCurrentIndex(1)
+    combo.resize(combo.width() - 1, combo.height())
+    assert cuts_its_text(combo, arrow)
+
+
 def test_drop_down_paints_a_filled_box_and_a_solid_arrow(
     host: Callable[[QWidget], QWidget], dark: theme.Tones
 ) -> None:
@@ -231,6 +280,20 @@ def test_drop_down_list_opens_under_it_and_chooses(
     )
     assert chosen == [2] and combo.currentText() == "Blurred image"
     assert not entries.isVisible() and not combo.is_open()
+
+
+def test_drop_down_list_is_as_wide_as_its_longest_entry(
+    host: Callable[[QWidget], QWidget],
+) -> None:
+    combo = combo_with("Sea", "Windsurf")
+    host(combo)
+    with_uneven_widths(combo)
+    combo.setFixedWidth(60)
+    combo.setCurrentIndex(1)  # the current one is in bold
+    combo.open_list()
+    entries = combo.entry_list
+    assert entries.width() > combo.width()
+    assert not cuts_its_text(entries, POPUP_PADDING + ENTRY_PADDING)
 
 
 def test_drop_down_by_keyboard(host: Callable[[QWidget], QWidget]) -> None:

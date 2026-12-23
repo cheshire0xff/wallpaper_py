@@ -75,6 +75,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -608,6 +609,8 @@ class EnlargedView(QWidget):
         self.remove_button = theme.IconButton("trash-2", "List to remove", self)
         self.show_button = Button("Show on", self)
         self.show_combo = combo(self, "Show on playlist")
+        # As wide as its names, also once they change.
+        self.show_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.banner = theme.Banner(self)
         self.canvas = ImageCanvas(self)
         self.card = InfoCard(self)
