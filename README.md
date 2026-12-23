@@ -142,8 +142,9 @@ daemon the command asked and the raw reply.
 
 In a pipe or a file on Windows (`wallpaper list > monitors.txt`), a letter
 that the system's code page lacks is written as its number: `\u8349` for 草.
-With the environment variable `PYTHONIOENCODING=utf-8` every letter is
-written, in UTF-8.
+To get every letter, set the environment variable `PYTHONIOENCODING=utf-8`:
+the output is then UTF-8. PowerShell reads it in the console's code page, so
+there also run `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
 
 The tray menu has a section per playlist (its monitors by name, the current
 image, which opens on click, *Next*, *Previous*, a *Favourite* toggle,
