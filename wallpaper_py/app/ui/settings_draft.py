@@ -32,6 +32,7 @@ from ...core.model import (
     ImageMode,
     Look,
     MonitorId,
+    Overlay,
 )
 from ...core.settings import (
     DEFAULT_IDLE_S,
@@ -76,6 +77,19 @@ MODE_HELP = {
     ImageMode.FILL: "Covers the screen; what doesn't fit is cut off",
     ImageMode.FIT: "Shows the whole image; bars fill the rest",
     ImageMode.STRETCH: "Fills the screen; the image changes its shape",
+}
+
+OVERLAY_NAMES = {
+    Overlay.NONE: "None",
+    Overlay.EDGE: "Edge",
+    Overlay.CORNERS: "Corners",
+    Overlay.CORNER: "One corner",
+}
+OVERLAY_HELP = {
+    Overlay.NONE: "Redraws a small part of each wallpaper as manga",
+    Overlay.EDGE: "A slim strip along the bottom, redrawn as manga",
+    Overlay.CORNERS: "Two small opposite corners, redrawn as manga",
+    Overlay.CORNER: "One larger corner, redrawn as manga",
 }
 
 # The Background drop-down (Fit only): a fixed colour, or one from the image.
@@ -572,6 +586,8 @@ def _monitor_changes(
             parts.append(f"blur of {name}")
         if old.look.darken != new.look.darken:
             parts.append(f"darkening of {name}")
+        if old.look.overlay != new.look.overlay:
+            parts.append(f"overlay of {name}")
     return parts
 
 
@@ -583,6 +599,10 @@ def _row(settings: Settings, monitor_id: MonitorId) -> MonitorSettings | None:
 
 def mode_look(look: Look, mode: ImageMode) -> Look:
     return replace(look, mode=mode)
+
+
+def overlay_look(look: Look, overlay: Overlay) -> Look:
+    return replace(look, overlay=overlay)
 
 
 def background_kind(background: Background | Colour) -> BackgroundKind:

@@ -174,7 +174,9 @@ and accent. It logs to `ui.log` next to `wallpaper.log`.
   click a monitor in the drawing (or pick it from the *Monitor* list, which
   also has monitors that are switched off or not connected) to choose its
   playlist (*None*, a playlist, or *New playlist…*; monitors on one
-  playlist mirror it) and its mode (fill, fit, stretch). Below, the
+  playlist mirror it), its mode (fill, fit, stretch) and its overlay
+  (a strip along the bottom, two corners or one, redrawn as manga in the
+  wallpaper's own colours). Below, the
   playlists, one open at a time (the others show a summary): name,
   folder, order, changes (every *duration* of active time, or manually)
   and the monitors it is shown on. *General*: pausing while locked or

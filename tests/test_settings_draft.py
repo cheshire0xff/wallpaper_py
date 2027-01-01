@@ -35,6 +35,7 @@ from wallpaper_py.core.model import (
     ImageMode,
     Look,
     MonitorId,
+    Overlay,
 )
 from wallpaper_py.core.settings import (
     MANUAL,
@@ -237,6 +238,11 @@ def test_change_summary(saved: Settings, tmp_path: Path) -> None:
         update={"monitors": (MonitorSettings(id=A, playlist="w", look=blurred),)}
     )
     assert change_summary(saved, looks, names, {A, B}) == ("blur of A, darkening of A")
+    edge = Look(ImageMode.FIT, overlay=Overlay.EDGE)
+    looks = saved.model_copy(
+        update={"monitors": (MonitorSettings(id=A, playlist="w", look=edge),)}
+    )
+    assert change_summary(saved, looks, names, {A, B}) == "mode of A, overlay of A"
     gone = saved.model_copy(update={"playlists": (), "monitors": ()})
     # A not listed now, its row gone: forgotten; listed: it shows nothing.
     assert change_summary(saved, gone, names, set()) == (

@@ -2,8 +2,9 @@
 The Settings page's rows for one monitor's look (core.model.Look), under
 its Monitor and Playlist rows: *Mode*; for Fit, *Background* (a colour,
 with a swatch that opens a colour dialog, or one from the image; or the
-image itself, blurred); for the Blurred image, *Blur* and *Darken* sliders.
-Mode is a segmented choice (controls.Segments), each mode with its icon.
+image itself, blurred); for the Blurred image, *Blur* and *Darken* sliders;
+and in every mode, *Overlay*. Mode and Overlay are segmented choices
+(controls.Segments), each mode with its icon.
 
 `LookEditor` shows the look of the monitor the page selected, as edited
 (`show_look`), and reports each change as that monitor's new look
@@ -18,7 +19,7 @@ from PySide6.QtCore import Signal, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QColorDialog, QVBoxLayout, QWidget
 
-from ...core.model import Background, Colour, ImageMode, Look, MonitorId
+from ...core.model import Background, Colour, ImageMode, Look, MonitorId, Overlay
 from .controls import Segments
 from .settings_dialogs import Dialogs
 from .settings_draft import (
@@ -29,6 +30,8 @@ from .settings_draft import (
     DARKEN_STEPS,
     MODE_HELP,
     MODE_NAMES,
+    OVERLAY_HELP,
+    OVERLAY_NAMES,
     BackgroundKind,
     background_kind,
     background_look,
@@ -38,6 +41,7 @@ from .settings_draft import (
     darken_look,
     darken_step,
     mode_look,
+    overlay_look,
 )
 from .settings_form import (
     ColourButton,
@@ -105,10 +109,22 @@ class LookEditor(QWidget):
             parent=self,
             indent=indent,
         )
+        self.overlay_choice = Segments("Overlay", self)
+        for overlay, name in OVERLAY_NAMES.items():
+            self.overlay_choice.add(name, overlay, tooltip=OVERLAY_HELP[overlay])
+        self.overlay_row = SettingRow(
+            "Overlay", "", self.overlay_choice, parent=self, indent=indent
+        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        for row in (self.mode_row, self.background_row, self.blur_row, self.darken_row):
+        for row in (
+            self.mode_row,
+            self.background_row,
+            self.blur_row,
+            self.darken_row,
+            self.overlay_row,
+        ):
             layout.addWidget(row)
 
         self.mode_choice.current_changed.connect(self._mode_chosen)
@@ -116,6 +132,7 @@ class LookEditor(QWidget):
         self.colour_button.clicked.connect(self._choose_colour)
         self.blur_slider.valueChanged.connect(self._blur_moved)
         self.darken_slider.valueChanged.connect(self._darken_moved)
+        self.overlay_choice.current_changed.connect(self._overlay_chosen)
 
     def show_look(self, monitor_id: MonitorId, look: Look, saved: Look) -> None:
         """The monitor's look as edited (`saved`: as saved), without reporting it."""
@@ -135,6 +152,8 @@ class LookEditor(QWidget):
         self.darken_row.setVisible(blurred)
         set_step(self.blur_slider, blur_step(look))
         set_step(self.darken_slider, darken_step(look))
+        self.overlay_choice.select(look.overlay)
+        self.overlay_row.set_description(OVERLAY_HELP[look.overlay])
 
     def forget_colours(self) -> None:
         """A new edit (the settings loaded again): no colours to go back to."""
@@ -175,6 +194,12 @@ class LookEditor(QWidget):
     def _darken_moved(self, step: int) -> None:
         """Also while dragged: the preview follows."""
         self._edit(darken_look(self._look, step))
+
+    @Slot(int)
+    def _overlay_chosen(self, index: int) -> None:
+        del index
+        overlay = Overlay(self.overlay_choice.current_value())
+        self._edit(overlay_look(self._look, overlay))
 
     @Slot()
     def _choose_colour(self) -> None:

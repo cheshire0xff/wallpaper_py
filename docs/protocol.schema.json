@@ -126,7 +126,8 @@
             "mode": "fill",
             "background": "#000000",
             "blur": 0.005,
-            "darken": 0.25
+            "darken": 0.25,
+            "overlay": "none"
           }
         }
       },
@@ -402,7 +403,7 @@
     },
     "Look": {
       "additionalProperties": false,
-      "description": "How an image looks on one screen: everything the renderer needs besides\nthe image and the sizes (core.imaging.render). Per monitor; more fields\n(later a crop anchor) join here.\n\n`background` fills the bars of Fit, and is kept (unused) in the other\nmodes, so going back to Fit brings it back; so are `blur` and `darken`\n(the `blur` background's) with any other background.\n\nA pydantic dataclass: stored with the monitor's settings (as JSON, so a\nnew field with a default loads from rows stored before it) and sent on\nthe socket (the overview, the settings), read strictly.",
+      "description": "How an image looks on one screen: everything the renderer needs besides\nthe image and the sizes (core.imaging.render). Per monitor; more fields\n(later a crop anchor) join here.\n\n`background` fills the bars of Fit, and is kept (unused) in the other\nmodes, so going back to Fit brings it back; so are `blur` and `darken`\n(the `blur` background's) with any other background. `overlay` goes on\ntop of the finished image, in every mode.\n\nA pydantic dataclass: stored with the monitor's settings (as JSON, so a\nnew field with a default loads from rows stored before it) and sent on\nthe socket (the overview, the settings), read strictly.",
       "properties": {
         "mode": {
           "$ref": "#/$defs/ImageMode",
@@ -430,6 +431,10 @@
           "default": 0.25,
           "title": "Darken",
           "type": "number"
+        },
+        "overlay": {
+          "$ref": "#/$defs/Overlay",
+          "default": "none"
         }
       },
       "title": "Look",
@@ -567,7 +572,8 @@
             "mode": "fill",
             "background": "#000000",
             "blur": 0.005,
-            "darken": 0.25
+            "darken": 0.25,
+            "overlay": "none"
           }
         }
       },
@@ -605,7 +611,8 @@
             "mode": "fill",
             "background": "#000000",
             "blur": 0.005,
-            "darken": 0.25
+            "darken": 0.25,
+            "overlay": "none"
           }
         }
       },
@@ -646,6 +653,17 @@
         "shuffle"
       ],
       "title": "Order",
+      "type": "string"
+    },
+    "Overlay": {
+      "description": "A small part of the wallpaper redrawn as printed manga (core.overlay): a\nstrip along the bottom edge, two opposite corners, or one larger corner.",
+      "enum": [
+        "none",
+        "edge",
+        "corners",
+        "corner"
+      ],
+      "title": "Overlay",
       "type": "string"
     },
     "Overview": {
