@@ -388,8 +388,8 @@ def _ink(part: Image.Image, picture: _Picture, shown: Image.Image) -> Image.Imag
     """`part` of the render as printed manga. `shown` masks what will be seen of it."""
     calm, around = _smoothed(part, picture.unit)
     tone = calm.convert("L")
-    seen = shown.point([255 if v > 127 else 0 for v in range(256)])
-    tones = _tones_of_part(tone.histogram(seen), picture.tones)
+    shown = shown.point([255 if v > 127 else 0 for v in range(256)])
+    tones = _tones_of_part(tone.histogram(shown), picture.tones)
     page = Image.new("RGB", part.size, PAPER)
     if picture.spot is not None:
         tint = _tint(calm, picture.spot)
