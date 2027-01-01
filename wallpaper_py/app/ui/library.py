@@ -34,6 +34,13 @@ whole page, with the grid's images in their order to go through; the
 page keeps its marks and playlists up to date, and back on the grid
 scrolls to the image last shown.
 
+A right-click on a tile opens its menu (image_menu.py), from the lists as
+read, the overview's playlists and the tile (known to be gone if its
+thumbnail found no file). *Open* does what a click does; the other
+actions are the page's `ImageActions`, shared with the enlarged view. Why
+a command or an action didn't work shows over whichever is shown (on the
+grid, until a command of the menu works, or the next overview).
+
 The page owns the grids' thumbnails (tiles.py): the `TileLoader` and the
 `Pregenerator`, which fills the disk cache while the window is open (the
 chosen playlist's folder first, then the others and the lists, as the
@@ -48,7 +55,7 @@ from functools import partial
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import Slot
+from PySide6.QtCore import QPoint, Slot
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -65,7 +72,9 @@ from ...core.settings import PlaylistId
 from ...core.thumbnail_cache import ThumbnailCache
 from ...protocol import (
     ErrorReply,
+    MarkRequest,
     Overview,
+    PickRequest,
     Reply,
     ResetCycleRequest,
     StatsRequest,
@@ -75,9 +84,11 @@ from ...protocol import (
 )
 from ..client import Client, OneAtATime, ReplyTo
 from . import theme
+from .controls import FieldCombo
 from .header import PageHeader
 from .enlarged import EnlargedView
 from .entries import (
+    Entry,
     Read,
     Sort,
     in_folder,
@@ -89,9 +100,11 @@ from .entries import (
     upcoming_entries,
 )
 from .grid import Marks
+from .image_menu import ImageAction, ImageActions, image_menu
 from .jobs import LatestRead
 from .library_grids import ADDED_SORTS, SHOWN_SORTS, GridTab
 from .library_stats import StatsTab, count
+from .popups import PopupMenu
 from .settings_form import combo
 from .thumbnails import sharpest_ratio
 from .tiles import TILE, Pregenerator, Sources, TileLoader, tile_pixels
@@ -153,6 +166,7 @@ class LibraryPage(QWidget):
         view_state: ViewState | None = None,
         database: Path | None = None,
         thumbnails: ThumbnailCache | None = None,
+        image_actions: ImageActions | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -172,16 +186,10 @@ class LibraryPage(QWidget):
         self._lists: tuple[Read, Read] | None = None  # favourites, to-remove
         self._history: tuple[PlaylistId, Read] | None = None
         self._upcoming: tuple[PlaylistId, Read] | None = None
+        self._menu_on: tuple[GridTab, int, Entry] | None = None  # the tile's
+        self._said: str | None = None  # the banner's last menu error
 
-        self.playlist_combo = combo(self, "Playlist")
-        self.playlist_combo.set_flat(True)  # on the header band
-        self.playlist_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToContents
-        )
-        self.playlist_combo.setMaximumWidth(COMBO_WIDTH)
-        self.playlist_combo.setFont(
-            theme.scaled_font(self.playlist_combo.font(), theme.CONTROL_TEXT)
-        )
+        self.playlist_combo = self._playlist_combo()
         self.count = theme.muted("", self)
         self.banner = theme.Banner(self)
         self.tabs = theme.Tabs(self)
@@ -203,8 +211,12 @@ class LibraryPage(QWidget):
         self.grids = {name: self._grid_tab(name) for name in GRIDS}
         for name in ("all", "history"):
             self.grids[name].set_switch_text("Hide removed")
+        self.image_actions = (
+            image_actions if image_actions is not None else ImageActions(parent=self)
+        )
+        self.menu = PopupMenu("Image", self)
         self.browse = QWidget(self)  # the header and the tabs
-        self.enlarged = EnlargedView(client, self)
+        self.enlarged = EnlargedView(client, self.image_actions, self)
         self.layers = QStackedWidget(self)  # the browse, or the enlarged view
         self._viewing: GridTab | None = None  # the grid tab it was opened from
         self._build()
@@ -220,6 +232,15 @@ class LibraryPage(QWidget):
         else:
             self.stats_tab.show_message("Connecting to wallpaper_py…")
 
+    def _playlist_combo(self) -> FieldCombo:
+        """The header's drop-down: flat on the band, as wide as its names."""
+        box = combo(self, "Playlist")
+        box.set_flat(True)
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        box.setMaximumWidth(COMBO_WIDTH)
+        box.setFont(theme.scaled_font(box.font(), theme.CONTROL_TEXT))
+        return box
+
     def _connect(self) -> None:
         self.tabs.current_changed.connect(self._tab_chosen)
         self.playlist_combo.currentIndexChanged.connect(self._playlist_chosen)
@@ -231,6 +252,9 @@ class LibraryPage(QWidget):
             grid.badges_toggled.connect(self._badges_toggled)
             grid.counted.connect(self._show_count)
             grid.open_requested.connect(self._open_image)
+            grid.menu_requested.connect(self._open_menu)
+        self.menu.chosen.connect(self._menu_chosen)
+        self.image_actions.failed.connect(self._action_failed)
         self.enlarged.closed.connect(self._close_image)
         self.folder_read.done.connect(self._folder_read)
         self.lists_read.done.connect(self._lists_read)
@@ -384,6 +408,7 @@ class LibraryPage(QWidget):
     def shutdown(self) -> None:
         """The window closes: stop the threads (waits for them)."""
         self.enlarged.shutdown()
+        self.image_actions.close()
         self.pregenerator.close()
         self.tiles.close()
         for reader in (self.folder_read, self.lists_read, self.history_read):
@@ -636,6 +661,81 @@ class LibraryPage(QWidget):
 
     def enlarged_shown(self) -> bool:
         return self.layers.currentWidget() is self.enlarged
+
+    # -- a tile's menu ---------------------------------------------------------------
+
+    @Slot(object, int, QPoint)
+    def _open_menu(self, tab: GridTab, row: int, point: QPoint) -> None:
+        """A right-click on a tile: its menu, at `point` (global)."""
+        model = tab.grid.list_model
+        if not 0 <= row < model.rowCount():
+            return
+        entry = model.entry(row)
+        tile = self.tiles.get(entry.path)
+        self._menu_on = (tab, row, entry)
+        playlists = self._overview.playlists if self._overview else ()
+        menu = image_menu(
+            entry,
+            marks=tab.grid.marks if self._lists is not None else None,
+            playlists=[(p.id, p.name) for p in playlists],
+            gone=tile is not None and tile.missing,
+            opens=True,
+        )
+        self.menu.open_at(point, menu)
+
+    @Slot(object)
+    def _menu_chosen(self, item: object) -> None:
+        if self._menu_on is None:
+            return
+        tab, row, entry = self._menu_on
+        match item:
+            case MarkRequest() | PickRequest():
+                self._say(None)
+                self._client.run(item, ReplyTo(self, LibraryPage.menu_replied))
+            case ImageAction.OPEN:
+                model = tab.grid.list_model
+                if not (0 <= row < model.rowCount() and model.path(row) == entry.path):
+                    # The list was read again meanwhile: the image's first tile.
+                    row = next(
+                        (r for r, p in enumerate(model.paths()) if p == entry.path), -1
+                    )
+                if row >= 0:
+                    self._open_image(tab, row)
+            case ImageAction():
+                self.image_actions.do(item, entry.path)
+
+    def menu_replied(self, reply: Reply) -> None:
+        """A command of a tile's menu: its error, as an action's."""
+        if isinstance(reply, ErrorReply):
+            self._menu_failed(reply.error.message)
+        else:
+            self._say(None)
+
+    @Slot(object, str)
+    def _action_failed(self, origin: object, why: str) -> None:
+        del origin  # one page, one place to say it
+        self._menu_failed(why)
+
+    def _menu_failed(self, why: str) -> None:
+        """
+        A menu's command or action didn't work: why, over the grid or the
+        image (opened while it was under way).
+        """
+        if self.enlarged_shown():
+            self.enlarged.banner.set_message(f"Error: {why}")
+        else:
+            self._say(f"Error: {why}")
+
+    def _say(self, text: str | None) -> None:
+        """
+        The banner says `text`, a menu's error; None takes away the last one
+        said, but nothing else (the daemon's error, say).
+        """
+        if text is not None:
+            self.banner.set_message(text)
+        elif self._said is not None and self.banner.text() == self._said:
+            self.banner.set_message(None)
+        self._said = text
 
     def _pregenerate(self) -> None:
         """

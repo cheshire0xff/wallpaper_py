@@ -1,4 +1,4 @@
-"""Read-only checks against the real Windows desktop. Never sets anything."""
+"""Read-only checks against the real Windows desktop. Never sets or opens anything."""
 
 import sys
 from collections.abc import Callable
@@ -18,6 +18,7 @@ from comtypes import COMError
 from wallpaper_py.backends.windows import backend as backend_module
 from wallpaper_py.backends.windows.backend import WindowsBackend, fallback_name
 from wallpaper_py.backends.windows.com import IDesktopWallpaper, Position
+from wallpaper_py.backends.windows.files import show_in_folder
 from wallpaper_py.core.model import (
     MonitorId,
     MonitorNotAttachedError,
@@ -49,6 +50,13 @@ def test_monitors_have_stable_ids_names_and_sizes() -> None:
 )
 def test_fallback_name(device_path: str, expected: str) -> None:
     assert fallback_name(device_path) == expected
+
+
+def test_show_in_folder_says_when_the_file_isnt_there(tmp_path: Path) -> None:
+    """Explorer is never asked (nothing opens): the shell finds no such item."""
+    gone = tmp_path / "gone.jpg"
+    with pytest.raises(WallpaperError, match="gone.jpg isn't there"):
+        show_in_folder(gone)
 
 
 class _DeadExplorer:

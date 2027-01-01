@@ -921,8 +921,8 @@ class ImageView(QWidget):
         self._scaled: QPixmap | None = None  # _pixmap at the current size
         self._placeholder = ""
         # The height follows the width (resizeEvent): layouts ignore
-        # height-for-width, and overriding Qt's sizing methods is against
-        # the rules (AGENTS.md, rule 3).
+        # height-for-width, and overriding `heightForWidth` is against the
+        # rules (AGENTS.md, rule 3).
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMinimumWidth(160)
         self.setFixedHeight(self.height_for(320))

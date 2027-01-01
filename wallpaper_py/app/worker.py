@@ -25,7 +25,9 @@ interval plays a short sound (`_sound`).
 The service stops when it can't go on (a list file went bad, see
 `_failed`); each tick then tries to open it again, so it is back once the
 file is fixed. Meanwhile commands answer with the error, and the overview
-shows it.
+shows it. When the service runs but the overview can't be read (the
+monitors can't be listed), the last one stays; with none since the
+service started, the overview shows that error too (`_publish`).
 
 `ServiceThread` is the main thread's handle on the thread: start, extra
 ticks, stop. Its `client`, a `LocalClient`, is the tray's `Client`: requests
@@ -320,15 +322,17 @@ class ServiceWorker(QObject):
         """Send the overview if it changed, and `marks_changed` if the lists did."""
         self._publish_lists()
         current: Overview | None = None
+        why = self._error  # why there is no overview, if there is none
         if self._service is not None:
             try:
                 current = overview(self._service)
             except Exception as err:  # pylint: disable=broad-exception-caught
-                self._failed("Reading the overview", err)
-                if self._service is not None:  # still running: keep the last
-                    return
-        if current is None:  # no service, or overview() just stopped it
-            current = Overview(error=self._error.error.message if self._error else None)
+                why = self._failed("Reading the overview", err)
+                last = self._overview
+                if self._service is not None and last is not None and not last.error:
+                    return  # still running: keep the last, the error may pass
+        if current is None:
+            current = Overview(error=why.error.message if why else None)
         if current != self._overview:
             self._overview = current
             self._send(OverviewChangedEvent(overview=current))

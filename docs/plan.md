@@ -124,30 +124,41 @@ synthesised by `scripts/rotation_sound.py`. Decided against until missed:
 a sound per playlist, a choice of sound file, running any command on a
 change.
 
+Image menu, done: a right-click on a tile, or on the enlarged image (the
+menu key too, there), opens that image's menu (app/ui/image_menu.py):
+*Open* (a tile's), the two toggles, *Show on* each playlist, *Open in
+default app*, *Show in folder*, *Copy path*. The commands are the enlarged
+view's, by path: no protocol change. One image, so none of Selection's
+open questions. Painted (`PopupMenu`), sharing the drop-down's list.
+Decided: the toggles before the playlists, so they keep their places
+however many playlists there are; the same order on every tab; a gone
+file can still be taken off its list (else only by editing the file);
+*Show on* greyed for an image listed to remove (`pick` refuses it).
+Decided against until missed: deleting or trashing the file (the app
+never deletes images), icons in the menu, the menu key on the grid (no
+tile is current). Home has a smaller one, on a row or a monitor, for the
+playlist's current image: *Favourite* and the last three. Decided against
+there: *Show on* and the to-remove toggle (the row's *Remove* lists the
+image and moves on, which is what Home means by it; listing the image
+still shown would leave it up), and the row's other buttons, which are
+right there.
+
 Sizes on disk of the render and thumbnail caches in About: never worked
 out on the main thread (walking a 20k-image thumbnail cache would stall
 it).
 
-Virtual backend and page renders (nice to have, for testing; not needed
-before anything else):
+Virtual backend and page renders, done: `--backend virtual`
+([architecture.md](architecture.md), "A virtual desktop"), which also runs
+on Linux without KDE; end-to-end tests on it (`tests/test_end_to_end.py`),
+their monitors data (`tests/desktops/`): the OLED switched off and back, 4K
+next to a vertical monitor, five monitors; and `scripts/render_pages.py`,
+every page in dark and light at 100 % and 150 %, which CI keeps with each
+run (the artifacts `pages-…`), to look at, not pass / fail. Left:
 
-- A virtual backend that is part of the app, not only of the tests:
-  `--backend virtual` (or an environment variable) takes made-up
-  monitors from a small file (ids, names, sizes, positions, attached
-  or not) and "sets" wallpapers by recording them, never touching the
-  desktop. It runs with its own data dir and socket names, so it never
-  meets a real running app. Much of it exists in `tests/fakes.py`.
-- End-to-end tests on it: the real app process, the real window process
-  and the CLI over real sockets (today each process is tested alone
-  against fakes; the wiring between them only by hand). Monitor
-  scenarios become data: the OLED switched off and back, 4K + a
-  vertical monitor, five monitors.
-- A demo mode from the same pieces: screenshots, the README, working on
-  Linux without KDE.
-- `scripts/render_pages.py`: every page from fixed demo data, offscreen
-  (no display needed, also on Ubuntu CI), dark and light, at 100 % and
-  150 %, to PNGs. CI uploads them as an artifact on each push, to look
-  at, not pass / fail.
+- A demo mode from the same pieces: `scripts/screenshots.py` still makes up
+  the daemon's answers by hand, and they don't always agree (Home fills the
+  vertical monitor that Settings has on Fit); `scripts/render_pages.py` asks
+  the real service.
 - Not now: golden-image tests (comparing renders with approved images).
   They fail on every intended change of the look, Qt upgrade and font
   smoothing difference between machines; maybe once the look settles.

@@ -8,7 +8,7 @@ import logging
 import threading
 import time
 import wave
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -18,9 +18,12 @@ from PySide6.QtNetwork import QLocalSocket
 from pytestqt.qtbot import QtBot
 
 from wallpaper_py.app import ipc
+from wallpaper_py.app.client import SocketClient
+from wallpaper_py.app.tray import Tray
+from wallpaper_py.app.ui.window import MainWindow
 from wallpaper_py.app.worker import ROTATION_SOUND, ServiceSettings, ServiceThread
 from wallpaper_py.core import paths
-from wallpaper_py.core.model import ImageMode, Look
+from wallpaper_py.core.model import ImageMode, Look, WallpaperError
 from wallpaper_py.core.service import Change
 from wallpaper_py.core.settings import Settings
 from wallpaper_py.core.store import Store
@@ -56,6 +59,7 @@ from wallpaper_py.protocol import (
 )
 
 from .fakes import (
+    FakeAutostart,
     FakeBackend,
     FakePresence,
     FakeSound,
@@ -122,9 +126,11 @@ def fixture_service_thread(
 
 
 def start(qtbot: QtBot, service_thread: ServiceThread) -> Overview:
-    with qtbot.waitSignal(service_thread.client.overview_changed) as blocker:
+    """The overview after the first tick (all of it: `tick` waits for the next)."""
+    with qtbot.waitSignal(service_thread.ticked):
         service_thread.start()
-    overview: Overview = blocker.args[0]
+    overview = service_thread.client.overview
+    assert overview is not None
     return overview
 
 
@@ -330,6 +336,111 @@ def test_unexpected_tick_errors_are_survived(
     tick(qtbot, service_thread)
     backend.before_monitors = None
     assert shown(submit(qtbot, service_thread, Request(command="next"))) == "b.jpg"
+
+
+def failing(err: Exception) -> Callable[[int], None]:
+    """For `FakeBackend.before_monitors`: the monitors can't be listed."""
+
+    def fail(_: int) -> None:
+        raise err
+
+    return fail
+
+
+def test_the_tray_says_why_the_first_tick_fails(
+    qtbot: QtBot,
+    service_thread: ServiceThread,
+    backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The monitors can't be listed from the start (KDE without kscreen-doctor):
+    there is no overview to show instead. Once a tick can list them, it shows.
+    """
+    backend.before_monitors = failing(WallpaperError("kscreen-doctor is missing"))
+    tray = Tray(
+        service_thread.client,
+        FakeAutostart(),
+        ["py", "tray"],
+        lambda: None,
+        start_window=lambda _: None,
+    )
+    notes: list[str] = []
+    monkeypatch.setattr(tray, "notify", notes.append)
+    start(qtbot, service_thread)
+    assert tray.menu.actions()[0].text() == "Error: kscreen-doctor is missing"
+    tick(qtbot, service_thread)  # fails the same way: nothing new to say
+    assert notes == ["kscreen-doctor is missing"]
+
+    backend.before_monitors = None
+    tick(qtbot, service_thread)
+    assert tray.menu.actions()[0].text() == "walls · Main"
+
+
+def test_the_window_says_why_the_first_tick_fails(
+    qtbot: QtBot, service_thread: ServiceThread, backend: FakeBackend, name: str
+) -> None:
+    """As the tray, also when it is opened later."""
+    backend.before_monitors = failing(WallpaperError("kscreen-doctor is missing"))
+    start(qtbot, service_thread)
+    client = SocketClient(name, None, window="home")
+    window = MainWindow(client)
+    qtbot.addWidget(window)
+    client.start()
+    error_shown = "Error: kscreen-doctor is missing"
+    qtbot.waitUntil(lambda: window.home.banner.text() == error_shown)
+    assert window.sidebar.status.text() == "Error"
+    assert window.sidebar.status.toolTip() == "kscreen-doctor is missing"
+
+    backend.before_monitors = None
+    tick(qtbot, service_thread)
+    qtbot.waitUntil(lambda: "walls-id" in window.home.rows)
+    assert not window.home.banner.text()
+    assert window.sidebar.status.text() == "Rotation active"
+    window.shutdown()
+    client.close()
+
+
+def test_an_unexpected_error_on_the_first_tick_is_shown_too(
+    qtbot: QtBot, service_thread: ServiceThread, backend: FakeBackend
+) -> None:
+    backend.before_monitors = failing(OSError("COM hiccup"))
+    overview = start(qtbot, service_thread)
+    assert overview == Overview(error="Unexpected error: COM hiccup")
+
+
+def test_a_passing_error_keeps_the_overview_shown(
+    qtbot: QtBot, service_thread: ServiceThread, backend: FakeBackend, name: str
+) -> None:
+    """Explorer or Plasma restarting: the next tick can list the monitors again."""
+    overview = start(qtbot, service_thread)
+    later: list[Overview] = []
+    service_thread.client.overview_changed.connect(later.append)
+    backend.before_monitors = failing(WallpaperError("plasmashell is gone"))
+    tick(qtbot, service_thread)
+    assert not later and service_thread.client.overview == overview
+    # A window opened meanwhile shows it too.
+    window = ask(qtbot, name, Subscribe(window="home"))
+    [welcome] = read_lines(qtbot, window, 1)
+    assert ipc.decode_event(welcome) == OverviewChangedEvent(overview=overview)
+
+
+def test_an_error_that_is_over_is_not_kept(
+    qtbot: QtBot, service_thread: ServiceThread, backend: FakeBackend
+) -> None:
+    """A list file fixed while the monitors can't be listed: that shows now."""
+    listed = paths.data_dir() / "favourites.txt"
+    listed.parent.mkdir(parents=True, exist_ok=True)
+    listed.write_text("a.jpg\n", encoding="utf-8-sig")
+    settled(listed)
+    overview = start(qtbot, service_thread)
+    assert overview.error is not None and "byte order mark" in overview.error
+
+    listed.write_text("a.jpg\n", encoding="utf-8")
+    backend.before_monitors = failing(WallpaperError("plasmashell is gone"))
+    with qtbot.waitSignal(service_thread.client.overview_changed) as blocker:
+        service_thread.request_tick()
+    assert blocker.args[0] == Overview(error="plasmashell is gone")
 
 
 def test_slow_commands_and_ticks_are_logged_with_their_time(

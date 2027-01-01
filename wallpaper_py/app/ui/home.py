@@ -8,7 +8,10 @@ Everything it shows comes from the daemon through `Client`: it redraws from
 for `status` for the schedule (order, interval, time left), which it counts
 down locally until the next overview. Buttons send the playlist commands;
 their toggles (favourite, hold) show the daemon's state from the overview,
-never the click. A command's error shows in its row, not as a dialog.
+never the click. A command's error shows in its row, not as a dialog. A
+right-click on a row or on a monitor opens the menu of the playlist's
+current image (`image_menu.current_menu`), as it was when the menu opened;
+why an entry didn't work shows in the row, as a button's error does.
 Pointing at a row (or at a monitor) highlights the playlist in both: a
 faint fill on the row, an accent outline on its monitors. Without
 playlists, it says so, with a button to Settings (`page_wanted`). The
@@ -28,8 +31,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast, override
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QEnterEvent, QPainter, QPaintEvent, QPalette
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import (
+    QContextMenuEvent,
+    QEnterEvent,
+    QPainter,
+    QPaintEvent,
+    QPalette,
+)
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -43,6 +52,7 @@ from PySide6.QtWidgets import (
 from ...core.settings import PlaylistId
 from ...protocol import (
     ErrorReply,
+    MarkRequest,
     Overview,
     PlaylistDetails,
     PlaylistView,
@@ -59,6 +69,8 @@ from ..client import Client, OneAtATime, ReplyTo
 from . import theme
 from .header import PageHeader
 from .arrangement import MonitorsView, unused, without
+from .image_menu import ImageAction, ImageActions, current_menu
+from .popups import PopupMenu
 from .thumbnails import ROW_THUMBNAIL, ImageInfo, Thumbnail, ThumbnailLoader
 
 COUNTDOWN_MS = 1000
@@ -145,12 +157,14 @@ class PlaylistRow(QWidget):
     """
     One playlist: thumbnail; name, monitors, chip; file name; details; then
     the borderless buttons previous, next | favourite, remove, hold.
-    `requested` asks the page to send a command; the row holds no client.
+    `requested` asks the page to send a command, `menu_requested` to open
+    the menu; the row holds no client.
     """
 
     # pylint: disable=too-many-instance-attributes
 
     requested = Signal(str, str)  # playlist id, command
+    menu_requested = Signal(object, QPoint)  # playlist id, where (global)
     # This playlist's id when the pointer enters, None on leave.
     hovered = Signal(object)
 
@@ -389,6 +403,12 @@ class PlaylistRow(QWidget):
         if theme.palette_changed(event):
             self._tint()
 
+    @override
+    def contextMenuEvent(  # pylint: disable=invalid-name
+        self, event: QContextMenuEvent
+    ) -> None:
+        self.menu_requested.emit(self._view.id, event.globalPos())
+
     # -- buttons -----------------------------------------------------------------
 
     def _send(self, command: TargetCommand) -> None:
@@ -432,6 +452,8 @@ class HomePage(QWidget):
         loader: ThumbnailLoader,
         clock: Clock = time.monotonic,
         parent: QWidget | None = None,
+        *,
+        image_actions: ImageActions | None = None,
     ) -> None:
         super().__init__(parent)
         self._client = client
@@ -451,6 +473,14 @@ class HomePage(QWidget):
         self.monitors_view = MonitorsView(self)
         self.monitors_view.set_heights(220, 360, 0.3)
         self.monitors_view.hovered.connect(self._hover)
+        self.monitors_view.menu_requested.connect(self._open_menu)
+        self.image_actions = (
+            image_actions if image_actions is not None else ImageActions(parent=self)
+        )
+        self.image_actions.failed.connect(self._action_failed)
+        self.menu = PopupMenu("Image", self)
+        self.menu.chosen.connect(self._menu_chosen)
+        self._menu_on: PlaylistView | None = None  # as it was when it opened
         self.empty = QWidget(self)
         self.add_button = theme.TextButton("Add one in Settings", self.empty)
         self.add_button.clicked.connect(self._open_settings)
@@ -564,6 +594,7 @@ class HomePage(QWidget):
         """The window closes: stop counting (the window closes the loader)."""
         self._closed = True
         self._countdown.stop()
+        self.image_actions.close()
 
     # -- rows --------------------------------------------------------------------
 
@@ -579,6 +610,7 @@ class HomePage(QWidget):
             if row is None:
                 new = PlaylistRow(view, self)
                 new.requested.connect(self._send)
+                new.menu_requested.connect(self._open_menu)
                 new.hovered.connect(self._hover)
                 self.rows[view.id] = new
             else:
@@ -609,6 +641,35 @@ class HomePage(QWidget):
             row.show_message(None)
         request = target_request(cast(TargetCommand, command), playlist)
         self._client.run(request, ReplyTo(self, HomePage.replied, playlist))
+
+    # -- the menu ----------------------------------------------------------------
+
+    @Slot(object, QPoint)
+    def _open_menu(self, playlist: PlaylistId, where: QPoint) -> None:
+        """A row or a monitor's playlist: the menu of its current image."""
+        row = self.rows.get(playlist)
+        if row is not None:
+            self._menu_on = row.view()
+            self.menu.open_at(where, current_menu(row.view()))
+
+    @Slot(object)
+    def _menu_chosen(self, item: object) -> None:
+        view = self._menu_on
+        row = None if view is None else self.rows.get(view.id)
+        if view is None or row is None or view.current is None:
+            return  # the playlist is gone since
+        row.show_message(None)
+        match item:
+            case MarkRequest():  # by path: the image it was opened on
+                self._client.run(item, ReplyTo(self, HomePage.replied, view.id))
+            case ImageAction():
+                self.image_actions.do(item, view.current, view.id)
+
+    @Slot(object, str)
+    def _action_failed(self, playlist: object, why: str) -> None:
+        row = self.rows.get(cast(PlaylistId, playlist))
+        if row is not None:
+            row.show_message(why[:1].upper() + why[1:], error=True)
 
     # -- thumbnails --------------------------------------------------------------
 

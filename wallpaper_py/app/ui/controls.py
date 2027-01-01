@@ -8,9 +8,9 @@ light / dark mode and the accent still follow the system. No stylesheet.
   borderless line edit's does, so the values in a column line up. Its
   open list is in the same tones, the current entry marked as the
   sidebar marks the current page (an accent bar on a faint accent fill).
-  The list is a popup of our own: Qt's is drawn by the style, and
-  restyling it would mean overriding Qt's non-event methods (AGENTS.md,
-  rule 3).
+  The list is a popup of our own (popups.py, as the menus are): Qt's is
+  drawn by the style, and restyling it would mean overriding Qt's
+  non-event methods (AGENTS.md, rule 3).
 - `Segments`: a few choices side by side (Mode, Order), each a button with
   an optional icon; the chosen one outlined in the accent on a faint
   accent fill.
@@ -29,10 +29,12 @@ is drawn at any device pixel ratio (QPainter in logical pixels).
 
 from __future__ import annotations
 
+import math
 from typing import override
 
 from PySide6.QtCore import (
     QEvent,
+    QMargins,
     QPoint,
     QPointF,
     QRect,
@@ -47,6 +49,7 @@ from PySide6.QtGui import (
     QFocusEvent,
     QFont,
     QFontMetrics,
+    QFontMetricsF,
     QHideEvent,
     QKeyEvent,
     QMouseEvent,
@@ -66,12 +69,11 @@ from PySide6.QtWidgets import (
 )
 
 from . import theme
+from .popups import ENTRY_PADDING, POPUP_PADDING, PopupList, paint_entry_text
 
-ARROW = (10.0, 6.0)  # the drop-down's ▾: width, height
+ARROW = (10, 6)  # the drop-down's ▾: width, height
 ARROW_RIGHT = 12  # px from the box's right edge
-ITEM_HEIGHT = 32  # an entry in an open drop-down
-ITEM_GAP = 2
-POPUP_PADDING = 4
+ARROW_GAP = 8  # px from the drop-down's text, at least
 SEGMENT_GAP = 6
 SEGMENT_PADDING = 12
 SEGMENT_ICON = 16
@@ -86,6 +88,14 @@ TRACK = 4  # the slider's track: its thickness
 
 def _bold(font: QFont) -> QFont:
     return theme.scaled_font(font, 1.0, bold=True)
+
+
+def _text_width(text: str, font: QFont) -> int:
+    """
+    The px `text` needs to show whole, rounded up: `horizontalAdvance` of
+    QFontMetrics rounds to the nearest, and in any less it is cut with "…".
+    """
+    return math.ceil(QFontMetricsF(font).horizontalAdvance(text))
 
 
 def _arrow(rect: QRectF, up: bool) -> QPolygonF:
@@ -168,6 +178,26 @@ class FieldCombo(QComboBox):
         self._open = False
         self.update()
 
+    def _beside_text(self) -> QMargins:
+        """The room beside its text: before it, a field's; after it, the ▾'s."""
+        arrow = ARROW_GAP + ARROW[0] + ARROW_RIGHT
+        return QMargins(theme.field_text_x(self), 0, arrow, 0)
+
+    @override
+    def sizeHint(self) -> QSize:  # pylint: disable=invalid-name
+        """
+        As wide as its longest entry needs, as `paintEvent` paints it: the
+        style's hint is for the style's own arrow, in most styles narrower.
+        """
+        font = self.font()
+        widths = (_text_width(self.itemText(i), font) for i in range(self.count()))
+        text = QSize(max(widths, default=0), theme.FIELD_HEIGHT)
+        return text.grownBy(self._beside_text())
+
+    @override
+    def minimumSizeHint(self) -> QSize:  # pylint: disable=invalid-name
+        return self.sizeHint()  # as Qt's own: a layout doesn't cut its entries
+
     @override
     def mousePressEvent(
         self, event: QMouseEvent
@@ -213,19 +243,19 @@ class FieldCombo(QComboBox):
             ink = tones.disabled
         else:
             ink = tones.text if lit else tones.muted
-        arrow = self._paint_arrow(painter, ink)
-        left = theme.field_text_x(self)
-        area = QRect(left, 0, max(round(arrow.left()) - 8 - left, 0), self.height())
+        self._paint_arrow(painter, ink)
+        area = self.rect().marginsRemoved(self._beside_text())
         painter.setPen(tones.text if enabled else tones.disabled)
         text = self.fontMetrics().elidedText(
             self.currentText(), Qt.TextElideMode.ElideRight, area.width()
         )
         flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        painter.drawText(area, int(flags), text)
+        # Not clipped: a last letter (an f) may reach a little past its width.
+        painter.drawText(area, int(flags) | int(Qt.TextFlag.TextDontClip), text)
         painter.end()
 
-    def _paint_arrow(self, painter: QPainter, colour: QColor) -> QRectF:
-        """The ▾ at the right (▴ while open); returns where it is."""
+    def _paint_arrow(self, painter: QPainter, colour: QColor) -> None:
+        """The ▾ at the right (▴ while open)."""
         width, height = ARROW
         arrow = QRectF(
             self.width() - ARROW_RIGHT - width,
@@ -236,166 +266,69 @@ class FieldCombo(QComboBox):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(colour)
         painter.drawPolygon(_arrow(arrow, up=self._open))
-        return arrow
 
 
-class _EntryList(QWidget):
+class _EntryList(PopupList):
     """
-    A `FieldCombo`'s open list: a popup window under it (above it if there
-    is no room below), as wide as it or its longest entry. The entry under
-    the pointer (or picked with the arrow keys) has the hover tone, the
-    current one the accent mark; a click, Enter or Space chooses one,
-    Escape or a click elsewhere closes it. All entries show (the daemon's
-    lists are short).
+    A `FieldCombo`'s open list: under it (above it if there is no room
+    below), as wide as it or its longest entry; the current entry has the
+    accent mark, as the sidebar's current page.
     """
 
     def __init__(self, combo: FieldCombo) -> None:
-        flags = Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
-        super().__init__(combo, flags)
+        super().__init__(combo)
         self._combo = combo
-        self.pointed = -1
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     def show_entries(self) -> None:
         combo = self._combo
         rows = combo.count()
-        height = 2 * POPUP_PADDING + rows * ITEM_HEIGHT + (rows - 1) * ITEM_GAP
-        metrics = QFontMetrics(_bold(combo.font()))
-        widest = max(metrics.horizontalAdvance(combo.itemText(i)) for i in range(rows))
-        width = max(combo.width(), widest + 2 * (POPUP_PADDING + SEGMENT_PADDING))
+        height = self.list_height()
+        bold = _bold(combo.font())  # the current entry's
+        widest = max(_text_width(combo.itemText(i), bold) for i in range(rows))
+        width = max(combo.width(), widest + 2 * (POPUP_PADDING + ENTRY_PADDING))
         place = combo.mapToGlobal(QPoint(0, combo.height() + POPUP_PADDING))
         screen = combo.screen().availableGeometry()
         if place.y() + height > screen.bottom():
             above = combo.mapToGlobal(QPoint(0, -POPUP_PADDING - height))
             if above.y() >= screen.top():
                 place = above
-        self.setGeometry(QRect(place, QSize(width, height)))
         self.setAccessibleName(combo.accessibleName())
-        self.pointed = combo.currentIndex()
-        self.show()
-        self.setFocus(Qt.FocusReason.PopupFocusReason)
-
-    def entry_rect(self, row: int) -> QRectF:
-        top = POPUP_PADDING + row * (ITEM_HEIGHT + ITEM_GAP)
-        width = self.width() - 2 * POPUP_PADDING
-        return QRectF(POPUP_PADDING, top, width, ITEM_HEIGHT)
-
-    def entry_at(self, point: QPointF) -> int:
-        """The entry at `point`; -1: none."""
-        return next(
-            (
-                row
-                for row in range(self._combo.count())
-                if self.entry_rect(row).contains(point)
-            ),
-            -1,
-        )
-
-    def choose(self, row: int) -> None:
-        self.close()
-        if 0 <= row < self._combo.count():
-            self._combo.setCurrentIndex(row)
-
-    def _point(self, row: int) -> None:
-        if row != self.pointed:
-            self.pointed = row
-            self.update()
+        self._open(QRect(place, QSize(width, height)), combo.currentIndex())
 
     @override
-    def mouseMoveEvent(
-        self, event: QMouseEvent
-    ) -> None:  # pylint: disable=invalid-name
-        self._point(self.entry_at(event.position()))
+    def _row_count(self) -> int:
+        return self._combo.count()
 
     @override
-    def mousePressEvent(
-        self, event: QMouseEvent
-    ) -> None:  # pylint: disable=invalid-name
-        if self.rect().contains(event.position().toPoint()):
-            event.accept()
-            return
-        # Outside: it closes; a click on its drop-down doesn't open it again.
+    def _choose_row(self, row: int) -> None:
+        self._combo.setCurrentIndex(row)
+
+    @override
+    def _pressed_outside(self, point: QPoint) -> None:
+        # A click on its drop-down closes it without opening it again.
         combo = self._combo
-        if combo.rect().contains(combo.mapFromGlobal(event.globalPosition().toPoint())):
+        if combo.rect().contains(combo.mapFromGlobal(point)):
             self.setAttribute(Qt.WidgetAttribute.WA_NoMouseReplay)
-        self.close()
 
     @override
-    def mouseReleaseEvent(
-        self, event: QMouseEvent
-    ) -> None:  # pylint: disable=invalid-name
-        row = self.entry_at(event.position())
-        if row >= 0:
-            self.choose(row)
-
-    @override
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # pylint: disable=invalid-name
-        key, last = event.key(), self._combo.count() - 1
-        moves = {
-            Qt.Key.Key_Up: max(self.pointed - 1, 0),
-            Qt.Key.Key_Down: min(self.pointed + 1, last),
-            Qt.Key.Key_Home: 0,
-            Qt.Key.Key_PageUp: 0,
-            Qt.Key.Key_End: last,
-            Qt.Key.Key_PageDown: last,
-        }
-        alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
-        if key in moves and not alt:
-            self._point(moves[Qt.Key(key)])
-        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.choose(self.pointed)
-        elif key in (Qt.Key.Key_Escape, Qt.Key.Key_F4, Qt.Key.Key_Tab) or alt:
-            self.close()
-        event.accept()
+    def _paint_row(self, painter: QPainter, row: int, rect: QRectF) -> None:
+        combo = self._combo
+        current = row == combo.currentIndex()
+        if current:
+            tones = theme.tones()
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(tones.accent_fill)
+            painter.drawRoundedRect(rect, theme.RADIUS_SMALL, theme.RADIUS_SMALL)
+            painter.setBrush(tones.accent)
+            edge = QRectF(rect.left(), rect.center().y() - 8, 3, 16)
+            painter.drawRoundedRect(edge, 1.5, 1.5)
+        font = _bold(combo.font()) if current else QFont(combo.font())
+        paint_entry_text(painter, rect, combo.itemText(row), font, theme.tones().text)
 
     @override
     def hideEvent(self, event: QHideEvent) -> None:  # pylint: disable=invalid-name
         super().hideEvent(event)
         self._combo.list_closed()
-
-    @override
-    def paintEvent(self, event: QPaintEvent) -> None:  # pylint: disable=invalid-name
-        del event
-        tones = theme.tones()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(tones.line)
-        painter.setBrush(tones.popup)
-        outline = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.drawRoundedRect(outline, theme.RADIUS, theme.RADIUS)
-        combo = self._combo
-        flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        for row in range(combo.count()):
-            rect = self.entry_rect(row)
-            current = row == combo.currentIndex()
-            _paint_marks(painter, rect, row == self.pointed, current)
-            font = _bold(combo.font()) if current else QFont(combo.font())
-            painter.setFont(font)
-            painter.setPen(tones.text)
-            area = rect.adjusted(SEGMENT_PADDING, 0, -SEGMENT_PADDING, 0)
-            text = QFontMetrics(font).elidedText(
-                combo.itemText(row), Qt.TextElideMode.ElideRight, round(area.width())
-            )
-            painter.drawText(area, int(flags), text)
-        painter.end()
-
-
-def _paint_marks(painter: QPainter, rect: QRectF, pointed: bool, current: bool) -> None:
-    """An entry's hover tone (pointed) and the current entry's accent mark."""
-    tones = theme.tones()
-    painter.setPen(Qt.PenStyle.NoPen)
-    radius = theme.RADIUS_SMALL
-    if pointed:
-        painter.setBrush(tones.hover)
-        painter.drawRoundedRect(rect, radius, radius)
-    if current:
-        painter.setBrush(tones.accent_fill)
-        painter.drawRoundedRect(rect, radius, radius)
-        painter.setBrush(tones.accent)
-        edge = QRectF(rect.left(), rect.center().y() - 8, 3, 16)
-        painter.drawRoundedRect(edge, 1.5, 1.5)
 
 
 # -- segmented choice --------------------------------------------------------------

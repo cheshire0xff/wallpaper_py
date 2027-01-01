@@ -9,10 +9,10 @@ usable.
 
 - **Follow the system**: the system's colours, light / dark mode and
   accent, read from the `QPalette`, with our own controls: drop-downs,
-  segmented choices, switches, filter chips, buttons and sliders are
-  painted in code (`controls.dc.html`; not in it: the filter chips, and
-  the switch's NVIDIA-style knob, bigger than its track), so they look
-  the same on Windows and KDE. The
+  menus, segmented choices, switches, filter chips, buttons and sliders
+  are painted in code (`controls.dc.html`; not in it: the menus, in the
+  open drop-down's tones, the filter chips, and the switch's NVIDIA-style
+  knob, bigger than its track), so they look the same on Windows and KDE. The
   style draws only what is left (text fields, scroll bars, dialogs):
   Windows 11 style on Windows, Fusion on Linux (PySide6's own Qt can't
   load the system's Breeze). No stylesheets and no hard-coded colours,
@@ -58,7 +58,11 @@ usable.
   sort, *Hide removed* / *Only <playlist>*), the grid on the panel tone,
   a slim fast-scroll bar painted in code. A tile opens enlarged over the
   whole page: the image on the panel tone under a bar on the page tone,
-  and the info card on the page tone over the image's bottom left.
+  and the info card on the page tone over the image's bottom left. A
+  right-click on a tile or the enlarged image opens its menu: text only,
+  no icons, what a click does anyway (*Open*) in bold, greyed what can't
+  work for that image. Home's rows and monitors open a shorter one for
+  the image shown now.
 
 ## Files
 

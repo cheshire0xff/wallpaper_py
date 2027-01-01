@@ -111,7 +111,10 @@ KDE on Wayland doesn't tell other programs). On KDE it runs
    `~/.local/share/wallpaper_py`, `~/.local/state/wallpaper_py` and
    `~/.cache/wallpaper_py`. Keep `favourites.txt` and `to-remove.txt` if
    you want them later.
-3. Delete the wallpaper_py folder itself (with its `.venv`).
+3. If you ran it with `--backend virtual` (made-up monitors, for trying
+   things), delete `wallpaper_py-virtual` too: in `%LOCALAPPDATA%` on
+   Windows, in `~/.local/share` on Linux. It holds all of that one's files.
+4. Delete the wallpaper_py folder itself (with its `.venv`).
 
 Your wallpapers stay as they were last set (the last rendered images are
 in the cache folder you deleted, so Windows may fall back to a plain

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wallpaper_py"
-version = "0.6.2"
+version = "0.6.3"
 description = "Per-monitor wallpaper playlists for Windows and KDE Plasma"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -52,6 +52,8 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A full run renders ~850 MB of wallpapers: keep only a failed test's files.
+tmp_path_retention_policy = "failed"
 markers = [
     "windows: needs the real Windows desktop (IDesktopWallpaper)",
     "kde: reads the real KDE Plasma desktop (skipped elsewhere)",

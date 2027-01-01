@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics
+from PySide6.QtGui import QColor, QContextMenuEvent, QFont, QFontMetrics
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 
@@ -31,6 +31,7 @@ from wallpaper_py.core.thumbnail_cache import ThumbnailCache
 
 from .fakes import GONE_IMAGE, TILE_RED, FakeTileDecoder
 from .generate_test_images import generate_library
+from .test_image_menu import right_click
 
 PATHS = [Path(f"/p/img{i}.jpg") for i in range(1000)]
 GONE = GONE_IMAGE
@@ -232,6 +233,22 @@ def test_a_click_selects_nothing(grids: Grids) -> None:
     rect = grid.visualRect(grid.list_model.index(0))
     QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
     assert not grid.selectionModel().hasSelection()
+
+
+def test_a_right_click_on_a_tile_asks_for_its_menu(qtbot: QtBot, grids: Grids) -> None:
+    grid = grids(decoder_of())
+    grid.set_entries(entries_of(PATHS[:2]))
+    viewport = grid.viewport()
+    second = grid.visualRect(grid.list_model.index(1)).center()
+    with qtbot.waitSignal(grid.menu_requested) as asked:
+        right_click(viewport, second)
+    assert asked.args == [1, viewport.mapToGlobal(second)]
+    empty = QPoint(viewport.width() - 5, viewport.height() - 5)  # after the tiles
+    with qtbot.assertNotEmitted(grid.menu_requested):
+        right_click(viewport, empty)
+        right_click(viewport, second, QContextMenuEvent.Reason.Keyboard)  # none current
+    with qtbot.assertNotEmitted(grid.clicked):  # the button doesn't open it
+        QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=second)
 
 
 def test_while_filtered_tiles_show_where_the_name_matches(

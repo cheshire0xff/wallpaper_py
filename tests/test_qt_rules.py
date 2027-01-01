@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractItemModel, QObject
-from PySide6.QtWidgets import QAbstractItemDelegate
+from PySide6.QtWidgets import QAbstractItemDelegate, QWidget
 
 import wallpaper_py.app
 
@@ -138,11 +138,13 @@ def our_qobject_classes() -> Iterator[type[QObject]]:
                 yield cls
 
 
-# The virtuals an item view's model and delegate exist to implement (a
-# list model is no use without them); they are never connected as slots.
-ITEM_VIEW_VIRTUALS: tuple[tuple[type[QObject], frozenset[str]], ...] = (
+# The virtuals that exist to be implemented: an item view's model's and
+# delegate's (a list model is no use without them), and the size hints of a
+# widget that paints itself. They are never connected as slots.
+MEANT_VIRTUALS: tuple[tuple[type[QObject], frozenset[str]], ...] = (
     (QAbstractItemModel, frozenset({"rowCount", "data"})),
     (QAbstractItemDelegate, frozenset({"paint", "sizeHint"})),
+    (QWidget, frozenset({"sizeHint", "minimumSizeHint"})),
 )
 
 
@@ -150,9 +152,7 @@ def test_no_method_shadows_a_qt_method() -> None:
     offenders = []
     for cls in our_qobject_classes():
         qt_bases = [b for b in cls.__mro__ if b.__module__.startswith("PySide6")]
-        meant = {
-            n for b, names in ITEM_VIEW_VIRTUALS if issubclass(cls, b) for n in names
-        }
+        meant = {n for b, names in MEANT_VIRTUALS if issubclass(cls, b) for n in names}
         for name, value in vars(cls).items():
             if name.startswith("__") or not callable(value):
                 continue

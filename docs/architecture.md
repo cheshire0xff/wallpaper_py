@@ -13,6 +13,7 @@ only Qt's `QApplication` and the `app/` package.
 | **service thread** | the daemon's thread that runs `PlaylistService` |
 | **`ServiceThread`** | the main thread's handle on the service thread |
 | **`PlaylistService`** | the core object; "`PlaylistService` is stopped" while the daemon keeps answering |
+| **virtual desktop** | made-up monitors to run on instead of the real ones (`--backend virtual`), not one of Windows' own virtual desktops (Task View) |
 
 ## Layers
 
@@ -50,6 +51,9 @@ app/                          PySide6 (Qt only here); two processes
     library_stats.py  StatsTab: a playlist's numbers, Rescan, Reset cycle…
     enlarged.py  EnlargedView: one image over the page, read at full size,
                  zoom and pan (ImageCanvas), the info card, the toggles, Show on
+    image_menu.py  an image's right-click menu: its entries (image_menu;
+                 Home's, current_menu), ImageActions (default app, show
+                 in folder, copy path)
     entries.py   Entry (a tile: path, order, keys worked out once), the
                  readers (folder, lists, history), sorting and filtering
     grid.py      ImageGrid: a QListView of fixed-size tiles over a list model
@@ -80,6 +84,8 @@ app/                          PySide6 (Qt only here); two processes
     header.py    PageHeader: a page's header band, its title and its controls
     controls.py  the controls painted in code: FieldCombo (drop-down and its
                  list), Segments, Switch, FilterChip, Button, Slider
+    popups.py    PopupList: a list in a popup of its own (the drop-down's);
+                 PopupMenu: a right-click's menu
     icons/       bundled Lucide SVGs (ISC licence alongside), package data
 commands.py                   runs a request on the service (one `match`, a case per
                               request model) -> a reply model (+ the change made);
@@ -116,16 +122,20 @@ core/                         pure Python, no Qt, no platform APIs
         │
 backends/                     one per platform, thin
   __init__.py    get_backend() / get_presence() / get_autostart(),
-                 play_sound(), and thread_scope(): per-thread setup (COM)
-                 for the backend's thread
+                 play_sound(), show_in_folder(), and thread_scope():
+                 per-thread setup (COM) for the backend's thread
+  virtual.py     a virtual desktop: made-up monitors from a file, the
+                 wallpapers set on them recorded (`--backend virtual`)
   windows/       IDesktopWallpaper (COM) + EDID names via QueryDisplayConfig,
                  lock / idle via user32 (presence.py), Run key (autostart.py),
-                 the rotation sound via winsound (sound.py)
+                 the rotation sound via winsound (sound.py), a file shown in
+                 Explorer (files.py)
   xdg.py         XDG autostart entry (any Linux desktop)
   pipewire.py    the rotation sound via `pw-play`, else `paplay` (any Linux)
   kde/           plasmashell's scripting over D-Bus (evaluateScript), KScreen
                  outputs, EDID names from sysfs, lock via the ScreenSaver
-                 interface; through `kscreen-doctor` and `busctl` (tools.py)
+                 interface, a file shown in the file manager (FileManager1,
+                 files.py); through `kscreen-doctor` and `busctl` (tools.py)
 ```
 
 Rules:
@@ -133,7 +143,8 @@ Rules:
 - **Dependencies point down.** `core` never imports `backends`, Qt or a
   platform API. Code that needs a backend receives it as a parameter (the CLI
   gets a `backend_factory`), so everything above the backend is tested with
-  `tests/fakes.py`.
+  `tests/fakes.py`; what the processes do together, on a virtual desktop
+  (below).
 - **Platform modules are guarded** with `assert sys.platform == "win32"`, so
   mypy skips them on other platforms and importing them elsewhere fails fast.
 - Qt is used only in `app/` (and by the CLI's socket client, `app/ipc.py`).
@@ -195,17 +206,45 @@ costs at most one tick.
 CLI makes its text from it, the tray and the windows show the same
 models, so a command is written once for all of them.
 
+**The CLI escapes what a code page lacks.** On Windows, Python before 3.15
+writes to a pipe or a file in the system's code page. A name with a letter
+that the page lacks (草原 in 1250) would end the command in a traceback,
+`next` after it had changed the wallpaper. So `cli.main` has such a letter
+written as `\u8349`, as Python does on stderr. Not UTF-8 instead: a
+program such as `findstr` goes by that code page too, so `findstr łąki`
+would no longer find a name that the page can write. Not `?`: two names
+could look the same, and in a path it is a wildcard, so a script could
+delete other images.
+
 **The CLI is a plain client and never starts the daemon.** Without one, a
 playlist command fails with `NOT_RUNNING` ("`wallpaper tray` starts it") and
 exits non-zero: it never runs a command itself, so only the daemon rotates and
 the instance lock (instance.py) has one kind of holder. Monitor commands
 (`list`, `set`) need no daemon (cli.py).
 
+**A virtual desktop, to run all of it.** `--backend virtual`
+(backends/virtual.py) is part of the app, not of the tests: so the real
+daemon, window and CLI run on it, in the end-to-end tests and by hand, on
+monitors nobody here has. One environment variable
+(`WALLPAPER_PY_VIRTUAL`) names its folder, because our processes start each
+other, and each inherits it; the option only sets it, and tells their
+command lines from the real app's. The data folder is in that one, and the
+lock and the socket's name follow from it, so it never meets the real app.
+The monitors are read from the file at every call: a monitor is switched
+off by editing it, and the daemon notices as it does for a real one. Every
+test has a virtual desktop of its own, so that no process a test starts,
+even by mistake, can reach the real desktop or app.
+
 **Errors stop only what they must.** A `WallpaperError` fails one
 operation and the rest goes on; a `ConfigError` (a list file that can't be
 used) stops `PlaylistService`, wherever it comes from (`ServiceWorker._failed`),
 and every tick tries to open it again, so it runs once the file is fixed.
 Settings that fail the checks are never stored, so they can't stop it.
+While the monitors can't be listed, the last overview stays on show, as
+the error may pass (Explorer or plasmashell restarting); with none to
+keep, from the start (KDE without `kscreen-doctor`), the overview shows
+the error: otherwise only the log and the CLI would say why nothing
+happens.
 
 **The tray and the windows are clients like the CLI.** They see only
 `Client` (client.py), never `PlaylistService`: the same commands, replies
@@ -249,6 +288,18 @@ blurry 16:9 crop: drawn while the image decodes, it flashes low-res and
 then jumps to the image's own shape. Most images decode in a few tens of
 ms anyway, so the image before stays a moment instead (`HOLD`, enlarged.py)
 and a slow file shows the panel.
+
+**A right-click acts on one image.** A tile's menu (image_menu.py) does
+what the enlarged view's bar does, for the image under the pointer,
+without opening it: the same commands, sent by path, so nothing new in
+the protocol. It works on one image, not a selection: the grid selects
+nothing (a click opens), and choosing several waits for Selection
+(docs/plan.md). The menu is painted (`PopupMenu`), as the drop-down's list
+is, since a `QMenu` is drawn by the style. Show in folder goes through the
+backends (a shell call on Windows, D-Bus on KDE) on a pool thread: the
+file manager may have to start first. Home's menu is a part of the
+Library's for the image a playlist shows now, by path too, so a rotation
+between opening it and choosing doesn't make it act on the next image.
 
 **Previews are virtual monitors.** `MonitorsView` renders each monitor's
 image with the app's own renderer (`imaging.render`), for the monitor's

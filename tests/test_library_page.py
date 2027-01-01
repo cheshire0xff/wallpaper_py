@@ -2,7 +2,7 @@
 The Library page, through a fake Client (never a real app): the tabs and
 what each shows (the folder, the lists, the history, what comes next, the
 numbers), the switches, the badges, the header's count, Rescan and Reset
-cycle, and what is remembered in ui-state.json.
+cycle, what is remembered in ui-state.json, and a tile's menu.
 """
 
 from __future__ import annotations
@@ -23,10 +23,13 @@ from wallpaper_py.app.ui.ui_state import UiState, ViewState, load_ui_state
 from wallpaper_py.core.library import path_key
 from wallpaper_py.core.service import Change, ListStats, PlaylistStats
 from wallpaper_py.core.settings import Order
+from wallpaper_py.core.model import WallpaperError
 from wallpaper_py.core.store import Store
 from wallpaper_py.protocol import (
     ErrorReply,
+    MarkRequest,
     Overview,
+    PickRequest,
     PlaylistView,
     ResetCycleRequest,
     ResetCycleResult,
@@ -39,6 +42,14 @@ from wallpaper_py.protocol import (
 from .fake_client import FakeClient
 from .fakes import add_playlists
 from .generate_test_images import generate_library
+from .test_image_menu import (
+    AFTER_THE_TOGGLES,
+    FakeDesktop,
+    choose,
+    enabled,
+    right_click,
+    texts,
+)
 from .test_settings import answer, requests
 
 # The tabs, in order.
@@ -145,13 +156,19 @@ def fixture_database(tmp_path: Path) -> Path:
 class Pages:
     """Makes pages, and shuts them down after the test (their threads)."""
 
-    def __init__(
-        self, qtbot: QtBot, client: FakeClient, state_file: Path, database: Path
+    def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,
+        qtbot: QtBot,
+        client: FakeClient,
+        state_file: Path,
+        database: Path,
+        desktop: FakeDesktop,
     ) -> None:
         self._qtbot = qtbot
         self._client = client
         self._state_file = state_file
         self._database = database
+        self._desktop = desktop
         self.made: list[LibraryPage] = []
 
     def __call__(self, confirm: Confirm | None = None) -> LibraryPage:
@@ -160,6 +177,7 @@ class Pages:
             confirm=confirm or Confirm(),
             view_state=ViewState(self._state_file),
             database=self._database,
+            image_actions=self._desktop.actions(),
         )
         self._qtbot.addWidget(page)
         page.resize(1100, 700)
@@ -167,11 +185,20 @@ class Pages:
         return page
 
 
+@pytest.fixture(name="desktop")
+def fixture_desktop() -> FakeDesktop:
+    return FakeDesktop()
+
+
 @pytest.fixture(name="pages")
 def fixture_pages(
-    qtbot: QtBot, client: FakeClient, state_file: Path, database: Path
+    qtbot: QtBot,
+    client: FakeClient,
+    state_file: Path,
+    database: Path,
+    desktop: FakeDesktop,
 ) -> Iterator[Pages]:
-    pages = Pages(qtbot, client, state_file, database)
+    pages = Pages(qtbot, client, state_file, database, desktop)
     yield pages
     for page in pages.made:
         page.shutdown()
@@ -589,6 +616,100 @@ def test_a_click_on_a_tile_opens_it_enlarged_in_the_grids_order(
     QTest.keyClick(view.canvas, Qt.Key.Key_Escape)
     assert not page.enlarged_shown() and grid.isVisible()
     assert 39 in grid.visible_rows()  # scrolled to the image last shown
+
+
+def test_a_right_click_on_a_tile_opens_its_menu(  # pylint: disable=too-many-statements
+    qtbot: QtBot,
+    page: LibraryPage,
+    client: FakeClient,
+    desktop: FakeDesktop,
+    tmp_path: Path,
+) -> None:
+    images = generate_library(tmp_path / "konachan", 3, (64, 36))
+    write_list(tmp_path / "favourites.txt", images[1])
+    client.publish(overview("konachan", "fantasy", root=tmp_path))
+    page.show()
+    tab = page.grids["all"]
+    qtbot.waitUntil(lambda: shown(tab) == images)
+    qtbot.waitUntil(lambda: bool(tab.grid.marks.favourites))
+    viewport = tab.grid.viewport()
+    second = tab.grid.visualRect(tab.grid.list_model.index(1)).center()
+    menu = page.menu
+    right_click(viewport, second)
+    assert menu.isVisible()
+    toggles = ["Remove from favourites", "List to remove"]
+    assert texts(menu.entries()) == ["Open", None, *toggles, *AFTER_THE_TOGGLES]
+    choose(menu, "Remove from favourites")
+    assert requests(client, MarkRequest)[-1][0] == MarkRequest(
+        command="unfav", image=images[1]
+    )
+    answer(client, MarkRequest, ErrorReply.make("failed", "favourites.txt is busy"))
+    assert page.banner.text() == "Error: favourites.txt is busy"
+    right_click(viewport, second)
+    choose(menu, "Show on fantasy")
+    assert page.banner.isHidden()  # asked again: the error before goes
+    assert requests(client, PickRequest)[-1][0] == PickRequest(
+        target="fantasy-id", image=images[1]
+    )
+    # Show in folder: off the main thread; why it didn't work, in the banner.
+    right_click(viewport, second)
+    choose(menu, "Show in folder")
+    page.image_actions.wait()
+    assert desktop.shown == [images[1]]
+    desktop.error = WallpaperError("no file manager answered")
+    right_click(viewport, second)
+    with qtbot.waitSignal(page.image_actions.failed):
+        choose(menu, "Show in folder")
+    assert page.banner.text() == (
+        f"Error: can't show {images[1].name} in its folder: no file manager answered"
+    )
+    # Open: as a click. An answer that comes after shows over the image.
+    right_click(viewport, second)
+    choose(menu, "Show on konachan")
+    right_click(viewport, second)
+    choose(menu, "Open")
+    assert page.enlarged_shown() and path_of(page.enlarged) == images[1]
+    answer(client, PickRequest, ErrorReply.make("failed", "no monitor"))
+    assert page.enlarged.banner.text() == "Error: no monitor"
+    # The enlarged image has the menu too, without Open.
+    canvas = page.enlarged.canvas
+    right_click(canvas, canvas.rect().center())
+    assert texts(page.enlarged.menu.entries())[0] == "Remove from favourites"
+    desktop.opens = False
+    choose(page.enlarged.menu, "Open in default app")
+    assert page.enlarged.banner.text() == (
+        f"Error: can't open {images[1].name} in the default app"  # over the image
+    )
+
+
+def test_a_gone_files_menu_can_still_take_it_off_its_list(
+    qtbot: QtBot, page: LibraryPage, client: FakeClient, tmp_path: Path
+) -> None:
+    gone = tmp_path / "konachan" / "gone.jpg"
+    write_list(tmp_path / "favourites.txt", gone)
+    client.publish(overview("konachan", root=tmp_path))
+    page.show()
+    page.tabs.tab(FAVOURITES).click()
+    tab = page.grids["favourites"]
+    qtbot.waitUntil(lambda: shown(tab) == [gone])
+
+    def found_gone() -> bool:
+        tile = page.tiles.get(gone)
+        return tile is not None and tile.missing
+
+    qtbot.waitUntil(found_gone)
+    right_click(
+        tab.grid.viewport(), tab.grid.visualRect(tab.grid.list_model.index(0)).center()
+    )
+    assert enabled(page.menu.entries()) == [
+        "Open",
+        "Remove from favourites",
+        "Copy path",
+    ]
+    choose(page.menu, "Remove from favourites")
+    assert requests(client, MarkRequest)[-1][0] == MarkRequest(
+        command="unfav", image=gone
+    )
 
 
 def test_thumbnails_are_made_for_every_playlist_and_list(

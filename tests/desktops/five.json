@@ -1,0 +1,9 @@
+{
+  "monitors": [
+    {"id": "main", "name": "AW3225QF", "x": 0, "y": 0, "width": 3840, "height": 2160},
+    {"id": "left", "name": "U2723QE", "x": -2560, "y": 360, "width": 2560, "height": 1440},
+    {"id": "right", "name": "U2723QE", "x": 3840, "y": 360, "width": 2560, "height": 1440},
+    {"id": "tall", "name": "PLX2783H", "x": 6400, "y": 0, "width": 1080, "height": 1920},
+    {"id": "tv", "name": "LG TV", "x": 0, "y": -1080, "width": 1920, "height": 1080}
+  ]
+}

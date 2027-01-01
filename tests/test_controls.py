@@ -1,9 +1,9 @@
 """
-The painted controls (app/ui/controls.py, docs/design/controls.dc.html),
-offscreen: what they paint at rest, on, pressed, disabled and with the
-keyboard focus, in the tones of the application's palette; what they do
-with the mouse and the keys; their accessible names; and that they paint
-at a device pixel ratio of 2.
+The painted controls (app/ui/controls.py and popups.py,
+docs/design/controls.dc.html), offscreen: what they paint at rest, on,
+pressed, disabled and with the keyboard focus, in the tones of the
+application's palette; what they do with the mouse and the keys; their
+accessible names; and that they paint at a device pixel ratio of 2.
 """
 
 from __future__ import annotations
@@ -11,18 +11,21 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import (
     QColor,
+    QCursor,
     QFont,
+    QFontInfo,
     QFontMetrics,
+    QGuiApplication,
     QImage,
     QPainter,
     QPalette,
     QPixmap,
 )
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QStyleFactory, QWidget
 from pytestqt.qtbot import QtBot
 
 from wallpaper_py.app.ui import theme
@@ -37,6 +40,13 @@ from wallpaper_py.app.ui.controls import (
     Switch,
     knob_off,
     switch_on,
+)
+from wallpaper_py.app.ui.popups import (
+    ENTRY_PADDING,
+    MENU_WIDTH,
+    POPUP_PADDING,
+    MenuEntry,
+    PopupMenu,
 )
 
 from .test_theme import DARK, LIGHT
@@ -179,6 +189,49 @@ def combo_with(*texts: str) -> FieldCombo:
     return combo
 
 
+def with_uneven_widths(widget: QWidget) -> None:
+    """Texts a fraction of a px wide, as in most fonts; offscreen has whole px."""
+    font = QFont(widget.font())
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.05)
+    widget.setFont(font)
+
+
+def cuts_its_text(widget: QWidget, beside: int) -> bool:
+    """
+    Whether it has too little room for a text: with more, it paints another
+    one, left of the last `beside` px (what stays at its right edge).
+    """
+    size = widget.size()
+    text = QRect(0, 0, size.width() - beside, size.height())
+    now = shot(widget).copy(text)
+    widget.resize(size.width() + 100, size.height())
+    whole = shot(widget).copy(text)
+    widget.resize(size)
+    return now != whole
+
+
+@pytest.mark.parametrize("style_name", QStyleFactory.keys())
+def test_drop_down_is_as_wide_as_its_longest_entry_in_any_style(
+    qtbot: QtBot, style_name: str
+) -> None:
+    # An f may reach past its own width (offscreen has real fonts on Linux).
+    combo = combo_with("Oceans", "Windsurf", "Sea")
+    qtbot.addWidget(combo)
+    style = QStyleFactory.create(style_name)
+    combo.setStyle(style)
+    with_uneven_widths(combo)
+    arrow = 10 + 12  # the ▾ and the room after it
+    combo.resize(combo.sizeHint())
+    for index in range(combo.count()):
+        combo.setCurrentIndex(index)
+        assert not cuts_its_text(combo, arrow), combo.currentText()
+    assert combo.minimumSizeHint() == combo.sizeHint()  # nor cut by a tight layout
+    # No wider than that: a px less cuts the longest.
+    combo.setCurrentIndex(1)
+    combo.resize(combo.width() - 1, combo.height())
+    assert cuts_its_text(combo, arrow)
+
+
 def test_drop_down_paints_a_filled_box_and_a_solid_arrow(
     host: Callable[[QWidget], QWidget], dark: theme.Tones
 ) -> None:
@@ -229,6 +282,20 @@ def test_drop_down_list_opens_under_it_and_chooses(
     assert not entries.isVisible() and not combo.is_open()
 
 
+def test_drop_down_list_is_as_wide_as_its_longest_entry(
+    host: Callable[[QWidget], QWidget],
+) -> None:
+    combo = combo_with("Sea", "Windsurf")
+    host(combo)
+    with_uneven_widths(combo)
+    combo.setFixedWidth(60)
+    combo.setCurrentIndex(1)  # the current one is in bold
+    combo.open_list()
+    entries = combo.entry_list
+    assert entries.width() > combo.width()
+    assert not cuts_its_text(entries, POPUP_PADDING + ENTRY_PADDING)
+
+
 def test_drop_down_by_keyboard(host: Callable[[QWidget], QWidget]) -> None:
     combo = combo_with("Colour", "Average", "Blurred image")
     host(combo)
@@ -256,6 +323,144 @@ def test_an_empty_drop_down_doesnt_open(host: Callable[[QWidget], QWidget]) -> N
     host(combo)
     QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
     assert not combo.entry_list.isVisible()
+
+
+# -- menu ----------------------------------------------------------------------------
+
+MENU = [
+    MenuEntry("Open", "open", default=True),
+    None,
+    MenuEntry("Favourite", "fav"),
+    MenuEntry("Show on konachan", "pick", enabled=False),
+    None,
+    MenuEntry("Copy path", "copy"),
+]
+
+
+def menu_on(host: Callable[[QWidget], QWidget]) -> tuple[PopupMenu, list[object]]:
+    """A menu of a shown window, and what it gave back."""
+    window = host(QWidget())
+    menu = PopupMenu("Image", window)
+    chosen: list[object] = []
+    menu.chosen.connect(chosen.append)
+    return menu, chosen
+
+
+def click_entry(menu: PopupMenu, row: int) -> None:
+    center = menu.entry_rect(row).center().toPoint()
+    QTest.mouseClick(
+        menu, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center
+    )
+
+
+def test_a_menu_opens_at_the_pointer_and_stays_on_the_screen(
+    host: Callable[[QWidget], QWidget],
+) -> None:
+    menu, _ = menu_on(host)
+    room = QGuiApplication.primaryScreen().availableGeometry()
+    menu.open_at(room.topLeft() + QPoint(100, 50), MENU)
+    assert menu.isVisible() and menu.accessibleName() == "Image"
+    assert menu.geometry().topLeft() == room.topLeft() + QPoint(100, 50)
+    assert menu.width() >= MENU_WIDTH
+    assert menu.height() == menu.list_height()
+    menu.close()
+    corner = room.bottomRight()  # no room right or below: left of it and above
+    menu.open_at(corner, MENU)
+    assert menu.geometry().bottomRight() == corner - QPoint(1, 1)
+    menu.close()
+    menu.open_at(QPoint(100, 100), [None])  # nothing to choose: no menu
+    assert not menu.isVisible()
+    menu.open_at(room.topLeft(), [MenuEntry("Show on " + "very long " * 300)])
+    assert menu.width() == room.width()  # cut with "…" instead
+    menu.close()
+
+
+def test_a_menu_chooses_an_entry_by_click(host: Callable[[QWidget], QWidget]) -> None:
+    menu, chosen = menu_on(host)
+    menu.open_at(QPoint(100, 100), MENU)
+    assert menu.entries() == MENU
+    click_entry(menu, 3)  # greyed: nothing, and the menu stays
+    click_entry(menu, 1)  # a separator
+    assert not chosen and menu.isVisible()
+    click_entry(menu, 2)
+    assert chosen == ["fav"] and not menu.isVisible()
+
+
+def test_a_menu_by_keyboard_passes_over_what_cant_be_chosen(
+    host: Callable[[QWidget], QWidget],
+) -> None:
+    menu, chosen = menu_on(host)
+    menu.open_at(QPoint(100, 100), MENU)
+    assert menu.pointed == -1
+    QTest.keyClick(menu, Qt.Key.Key_Down)
+    assert menu.pointed == 0
+    QTest.keyClick(menu, Qt.Key.Key_Down)  # over the separator
+    assert menu.pointed == 2
+    QTest.keyClick(menu, Qt.Key.Key_Down)  # over the greyed entry, too
+    assert menu.pointed == 5
+    QTest.keyClick(menu, Qt.Key.Key_Down)  # stays on the last
+    assert menu.pointed == 5
+    QTest.keyClick(menu, Qt.Key.Key_Up)
+    assert menu.pointed == 2
+    QTest.keyClick(menu, Qt.Key.Key_Escape)
+    assert not menu.isVisible() and not chosen
+    menu.open_at(QPoint(100, 100), MENU)
+    QTest.keyClick(menu, Qt.Key.Key_Up)  # from none: the last
+    QTest.keyClick(menu, Qt.Key.Key_Return)
+    assert chosen == ["copy"] and not menu.isVisible()
+
+
+def test_the_release_of_the_click_that_opened_a_menu_chooses_nothing(
+    host: Callable[[QWidget], QWidget],
+) -> None:
+    """On Linux a menu opens on the right button's press: its release follows."""
+    menu, chosen = menu_on(host)
+    point = QPoint(100, 100)
+    menu.open_at(point, MENU)
+    first = menu.entry_rect(0).center().toPoint()
+    menu.close()
+    QCursor.setPos(menu.mapToGlobal(first))  # the pointer on the first entry
+    menu.open_at(point, MENU)
+    release = Qt.MouseButton.RightButton
+    QTest.mouseRelease(menu, release, Qt.KeyboardModifier.NoModifier, first)
+    assert not chosen and menu.isVisible()
+    # Dragged onto an entry with the button down: chosen on its release.
+    last = menu.entry_rect(5).center().toPoint()
+    QTest.mouseRelease(menu, release, Qt.KeyboardModifier.NoModifier, last)
+    assert chosen == ["copy"]
+
+
+def test_a_menu_paints_the_default_in_bold_and_greys_what_is_off(
+    host: Callable[[QWidget], QWidget], dark: theme.Tones
+) -> None:
+    menu, _ = menu_on(host)
+
+    def ink(entries: list[MenuEntry | None], row: int) -> int:
+        """How much of the row is in the text's colour, `entries` shown."""
+        menu.open_at(QPoint(100, 100), entries)
+        image = shot(menu)
+        rect = menu.entry_rect(row).toRect()
+        return sum(
+            same(image.pixelColor(x, y), dark.text, 40)
+            for x in range(rect.left(), rect.right())
+            for y in range(rect.top(), rect.bottom())
+        )
+
+    plain = ink([MenuEntry("Open")], 0)
+    assert plain > 0
+    assert ink([MenuEntry("Open", enabled=False)], 0) == 0
+    bold = QFont(menu.font())
+    bold.setBold(True)
+    if QFontInfo(bold).bold():  # offscreen on Windows there is no font to embolden
+        assert ink([MenuEntry("Open", default=True)], 0) > plain
+    menu.open_at(QPoint(100, 100), MENU)
+    image = shot(menu)
+    inside = QPoint(POPUP_PADDING + 2, round(menu.entry_rect(2).center().y()))
+    assert same(image.pixelColor(inside), dark.popup)
+    separator = round(menu.entry_rect(1).center().y())
+    assert not same(image.pixelColor(menu.width() // 2, separator), dark.popup)
+    menu.pointed = 2  # the pointer on "Favourite": the hover tone, over the popup's
+    assert shot(menu).pixelColor(inside).lightness() > dark.popup.lightness() + 5
 
 
 # -- segmented choice ------------------------------------------------------------
@@ -509,9 +714,14 @@ def test_every_control_paints_at_a_ratio_of_2(
     slider = blur()
     chip = FilterChip("Hide removed")
     chip.setChecked(True)
-    controls = (combo, modes(), on, Button("Save", primary=True), slider, chip)
+    controls: list[QWidget] = [
+        *(combo, modes(), on, Button("Save", primary=True), slider, chip)
+    ]
     for control in controls:
         host(control)
+    menu, _ = menu_on(host)
+    menu.open_at(QPoint(100, 100), MENU)
+    for control in [*controls, menu]:
         image = at_ratio_2(control)
         assert image.size() == control.size() * 2
         # The whole image: on Windows, text may come without antialiasing,

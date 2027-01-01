@@ -1,16 +1,47 @@
-"""Per-user locations for app data. State is per OS, never shared."""
+"""
+Per-user locations for app data. State is per OS, never shared.
+
+On a virtual desktop (backends/virtual.py) they are all in that desktop's
+folder. The daemon's lock and its socket's name follow the data folder, so
+an app running there never meets the real one.
+"""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from platformdirs import user_cache_path, user_data_path, user_log_path
 
 APP_NAME = "wallpaper_py"
+# Names the virtual desktop's folder. In the environment, so that every
+# process this one starts runs on the same desktop.
+VIRTUAL_VARIABLE = "WALLPAPER_PY_VIRTUAL"
+
+
+def virtual_dir() -> Path | None:
+    """The folder of the virtual desktop we run on; None: the real desktop."""
+    # Also with an empty one (the current folder): not the real one by mistake.
+    folder = os.environ.get(VIRTUAL_VARIABLE)
+    return None if folder is None else Path(os.path.abspath(folder))
+
+
+def use_virtual_desktop() -> None:
+    """
+    Run on a virtual desktop from here on: the one VIRTUAL_VARIABLE names, or
+    the user's own (`wallpaper_py-virtual`, beside the real data folder).
+    """
+    folder = user_data_path(f"{APP_NAME}-virtual", appauthor=False)
+    os.environ.setdefault(VIRTUAL_VARIABLE, str(folder))
+
+
+def _in_virtual_dir(name: str) -> Path | None:
+    folder = virtual_dir()
+    return None if folder is None else folder / name
 
 
 def data_dir() -> Path:
-    return user_data_path(APP_NAME, appauthor=False)
+    return _in_virtual_dir("data") or user_data_path(APP_NAME, appauthor=False)
 
 
 def state_db() -> Path:
@@ -36,7 +67,8 @@ def ui_state() -> Path:
 
 def log_file() -> Path:
     """The daemon's log (the tray daemon has no terminal)."""
-    return user_log_path(APP_NAME, appauthor=False) / "wallpaper.log"
+    logs = _in_virtual_dir("logs") or user_log_path(APP_NAME, appauthor=False)
+    return logs / "wallpaper.log"
 
 
 def ui_log_file() -> Path:
@@ -45,7 +77,7 @@ def ui_log_file() -> Path:
 
 
 def cache_dir() -> Path:
-    return user_cache_path(APP_NAME, appauthor=False)
+    return _in_virtual_dir("cache") or user_cache_path(APP_NAME, appauthor=False)
 
 
 def render_dir() -> Path:

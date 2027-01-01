@@ -17,7 +17,7 @@ under each tile where its name matches. Back to the top when the sort or
 the filter changes (and when the page says so: the chip, another
 playlist); where it was when the same list comes again, read anew. A
 click on a tile asks the page to open it enlarged (`open_requested`), in
-the order shown.
+the order shown; a right-click, for its menu (`menu_requested`).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import override
 
-from PySide6.QtCore import QEvent, QModelIndex, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -72,6 +72,7 @@ class GridTab(QWidget):
     badges_toggled = Signal(object)  # this GridTab: remember
     counted = Signal()  # count() changed
     open_requested = Signal(object, int)  # this GridTab, the row clicked
+    menu_requested = Signal(object, int, QPoint)  # this GridTab, the row, where
 
     def __init__(
         self,
@@ -144,6 +145,7 @@ class GridTab(QWidget):
         self.switch.toggled.connect(self._switched)
         self.badges.toggled.connect(self._badges_toggled)
         self.grid.clicked.connect(self._clicked)
+        self.grid.menu_requested.connect(self._menu_requested)
 
     def _build(self) -> None:
         toolbar = QHBoxLayout()
@@ -272,6 +274,10 @@ class GridTab(QWidget):
     def _clicked(self, index: QModelIndex) -> None:
         if index.isValid():
             self.open_requested.emit(self, index.row())
+
+    @Slot(int, QPoint)
+    def _menu_requested(self, row: int, point: QPoint) -> None:
+        self.menu_requested.emit(self, row, point)
 
     @Slot(bool)
     def _badges_toggled(self, on: bool) -> None:
