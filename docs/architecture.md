@@ -67,7 +67,7 @@ app/                          PySide6 (Qt only here); two processes
     settings_form.py  its rows: SettingRow, PlaylistEditor (open or a summary
                  row), field problems
     settings_look.py  LookEditor: the selected monitor's look rows (mode,
-                 background, blur and darkening)
+                 background, blur and darkening, overlay)
     settings_draft.py  the edit without widgets (Draft): problems per field
                  (its texts read here, the rest core/settings.py's checks),
                  monitor labels, what changed
@@ -103,6 +103,7 @@ core/                         pure Python, no Qt, no platform APIs
   imaging.py     render(image, screen, output, look): fill / fit / stretch;
                  load, load_small (a preview's source), load_filled (a grid
                  tile's), preview_size
+  overlay.py     draw(render, screen, overlay): an edge or corners as manga
   thumbnail_cache.py  the grid's thumbnails on disk: one JPEG per image and
                  tile size, named by path, mtime and size; prune
   paths.py       per-user data, log and cache locations (per OS, never shared)
@@ -476,7 +477,8 @@ Consequences in code:
 ## Image modes and looks
 
 Every image is rendered: `setter` renders it to the monitor's exact
-resolution with the monitor's `Look` (its mode, and Fit's background) and
+resolution with the monitor's `Look` (its mode, Fit's background, and the
+overlay) and
 hands the render to the backend, which only ever shows exact-size images
 and keeps the system's own position at Fill (Windows has one for all
 monitors, set only when it differs; KDE does the same per desktop).
@@ -518,3 +520,11 @@ same blur, smaller; it is worked out at a size where the radius is a few
 pixels and enlarged (the same to the eye, 5x faster at 4K). The
 background is kept in the other modes, unused, so going back to Fit
 brings it back.
+
+The overlay (`Look.overlay`, core/overlay.py) goes last, on the finished
+render, so it works in every mode. Nothing is set per image: it picks its
+side, colour and black and white from the image, from a fixed small copy
+like the automatic colours (and with the same rare near ties). That guess
+may be wrong, so the overlays stay small and at the edges, where a wrong
+one does no harm. A preview shows the dots as the grey they make: at its
+size they would be a pattern.

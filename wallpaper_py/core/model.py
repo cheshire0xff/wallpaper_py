@@ -131,6 +131,18 @@ class Background(Enum):
     BLUR = "blur"
 
 
+class Overlay(Enum):
+    """
+    A small part of the wallpaper redrawn as printed manga (core.overlay): a
+    strip along the bottom edge, two opposite corners, or one larger corner.
+    """
+
+    NONE = "none"
+    EDGE = "edge"
+    CORNERS = "corners"
+    CORNER = "corner"
+
+
 # A fixed background colour, as `#rrggbb` (lower case, as QColor.name()).
 Colour = Annotated[str, StringConstraints(strict=True, pattern=r"^#[0-9a-f]{6}$")]
 BLACK = "#000000"
@@ -157,7 +169,8 @@ class Look:
 
     `background` fills the bars of Fit, and is kept (unused) in the other
     modes, so going back to Fit brings it back; so are `blur` and `darken`
-    (the `blur` background's) with any other background.
+    (the `blur` background's) with any other background. `overlay` goes on
+    top of the finished image, in every mode.
 
     A pydantic dataclass: stored with the monitor's settings (as JSON, so a
     new field with a default loads from rows stored before it) and sent on
@@ -168,6 +181,7 @@ class Look:
     background: Background | Colour = BLACK
     blur: Number = DEFAULT_BLUR
     darken: Number = DEFAULT_DARKEN
+    overlay: Overlay = Overlay.NONE
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ from wallpaper_py.core.model import (
     ImageMode,
     Look,
     MonitorId,
+    Overlay,
     WallpaperError,
 )
 from wallpaper_py.core.settings import (
@@ -155,7 +156,10 @@ def test_settings_survive_reopening(tmp_path: Path) -> None:
                 id=monitor, playlist="a", look=Look(ImageMode.FIT, Background.EDGES)
             ),
             MonitorSettings(id=MonitorId("other")),  # a look but no playlist
-            MonitorSettings(id=MonitorId("third"), look=Look(background="#12ab9f")),
+            MonitorSettings(
+                id=MonitorId("third"),
+                look=Look(background="#12ab9f", overlay=Overlay.CORNERS),
+            ),
             MonitorSettings(
                 id=MonitorId("fourth"),
                 look=Look(ImageMode.FIT, Background.BLUR, blur=0.0123, darken=0.0),

@@ -1,6 +1,6 @@
 """
 Render an image as it looks on a screen (a `Look`: fill / fit / stretch,
-and the background of Fit's bars).
+the background of Fit's bars, and the overlay: core.overlay).
 
 Every wallpaper is rendered to its monitor's exact resolution (core.setter),
 so the system only ever shows exact-size images and every look is the
@@ -19,6 +19,7 @@ from pathlib import Path
 
 from PIL import Image, ImageColor, ImageEnhance, ImageFilter, ImageOps, ImageStat
 
+from . import overlay
 from .model import Background, Colour, ImageLoadError, ImageMode, Look
 
 # Automatic colours come from a copy of the image this small, never from
@@ -219,6 +220,15 @@ def render(
     in screen pixels, worked out at the screen's size and scaled to the
     output; so a render at preview size is the full render, smaller.
     """
+    canvas = _placed(img, screen, output, look)
+    overlay.draw(canvas, screen, look.overlay)
+    return canvas
+
+
+def _placed(
+    img: Image.Image, screen: tuple[int, int], output: tuple[int, int], look: Look
+) -> Image.Image:
+    """`img` on the screen in the look's mode, with Fit's bars (`render`)."""
     lanczos = Image.Resampling.LANCZOS
     mode = look.mode
     if mode is ImageMode.STRETCH:

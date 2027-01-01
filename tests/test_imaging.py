@@ -14,11 +14,17 @@ from wallpaper_py.core.imaging import (
     preview_size,
     render,
 )
-from wallpaper_py.core.model import Background, ImageLoadError, ImageMode, Look
+from wallpaper_py.core.model import (
+    Background,
+    ImageLoadError,
+    ImageMode,
+    Look,
+    Overlay,
+)
 
 RED, GREEN, BLUE, BLACK = (255, 0, 0), (0, 255, 0), (0, 0, 255), (0, 0, 0)
 
-# Every mode, and Fit with each kind of background.
+# Every mode, Fit with each kind of background, and every overlay.
 LOOKS = [
     *(Look(mode) for mode in ImageMode),
     Look(ImageMode.FIT, "#3366cc"),
@@ -26,6 +32,8 @@ LOOKS = [
     # Blur at the ends of its settings (core.model.MIN_BLUR, MAX_BLUR ...).
     Look(ImageMode.FIT, Background.BLUR, blur=0.001, darken=0.0),
     Look(ImageMode.FIT, Background.BLUR, blur=0.02, darken=0.8),
+    *(Look(overlay=overlay) for overlay in Overlay),
+    Look(ImageMode.FIT, Background.BLUR, overlay=Overlay.EDGE),
 ]
 # The backgrounds that are one colour (all but blur).
 COLOURS = [Background.AVERAGE, Background.DOMINANT, Background.EDGES]

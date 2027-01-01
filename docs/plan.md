@@ -15,6 +15,7 @@ thin. See [architecture.md](architecture.md) for the layers.
 | 4b | Settings in the database, per-monitor looks, previews, backgrounds | done |
 | 4c | More backgrounds for Fit: dominant, blur | done |
 | 4d | Blur strength and darkening per monitor; the look stored as one value | done |
+| 4e | Manga overlay per monitor: edge, corners, one corner | done |
 | S | Simplification: words, protocol and plumbing, tray / CLI / window as clients | done |
 | 5 | Library page: stats, grids, enlarged view | done |
 | 6 | KDE backend | backend done; Kubuntu and the checks by hand left |
@@ -90,6 +91,12 @@ Left:
 
 Nice-to-haves from [todo.md](../todo.md): sound on wallpaper change (done,
 below). Packaging/installer.
+
+Overlay, later (Phase 4e has one per monitor): another overlay, or none,
+for a single wallpaper, if one ever looks wrong. Decided against: setting
+the position by hand (switching the overlay is enough), and overlays that
+cover much of the picture (too bold, and they need to know where the
+subject is).
 
 Library, later (left out of Phase 5):
 
